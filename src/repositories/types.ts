@@ -57,7 +57,10 @@ export interface StudyRepository {
   recordAnswer(userId: string, input: RecordAnswerInput): Promise<void>;
   /** その問題集の本人の成績を返す */
   listStats(userId: string, quizId: string): Promise<QuestionStat[]>;
-  /** 本人の成績を問題集ごとに集計して返す（回答済みの問題がある問題集のみ） */
+  /**
+   * 本人の成績を問題集ごとに集計して返す（回答済みの問題がある問題集のみ）。
+   * Supabase 版は DB 関数がログイン中のユーザー（auth.uid()）で集計するため userId を使わない。
+   */
   listWeakSummaries(userId: string): Promise<QuizWeakSummary[]>;
   getSession(userId: string, quizId: string): Promise<QuizSession | null>;
   listSessions(userId: string): Promise<QuizSession[]>;

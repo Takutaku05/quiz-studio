@@ -315,6 +315,55 @@ describe('Bolt 13: DashboardPage study status', () => {
     expect(within(freshCard).queryByText(/進行中|苦手/)).not.toBeInTheDocument();
   });
 
+  it('still shows the in-progress badge when weak summaries cannot be loaded, and vice versa', async () => {
+    const authRepo = new LocalAuthRepository();
+    const quizRepo = new LocalQuizRepository();
+    const studyRepo = new LocalStudyRepository();
+    const currentUser = await authRepo.signUp('partial@example.com', 'password123');
+    const questions = [
+      { question: 'Q1', choice1: 'A', choice2: 'B', choice3: null, choice4: null, answer: 1 as const, explanation: null },
+      { question: 'Q2', choice1: 'A', choice2: 'B', choice3: null, choice4: null, answer: 2 as const, explanation: null },
+    ];
+    const quiz = await quizRepo.create(currentUser.id, { title: '部分取得の問題集', questions });
+    const [q1, q2] = quiz.questions;
+    await studyRepo.recordAnswer(currentUser.id, { quizId: quiz.id, questionId: q1.id, isCorrect: false });
+    await studyRepo.saveSession(currentUser.id, {
+      quizId: quiz.id,
+      mode: 'one_by_one',
+      targetFilter: 'all',
+      shuffleQuestions: false,
+      shuffleChoices: false,
+      questionIds: [q1.id, q2.id],
+      choicesOrder: { [q1.id]: [1, 2], [q2.id]: [1, 2] },
+      answers: { [q1.id]: 2 },
+      currentIndex: 1,
+    });
+
+    const renderDashboard = () =>
+      render(
+        <AppProvider authRepository={authRepo} quizRepository={quizRepo} studyRepository={studyRepo}>
+          <MemoryRouter initialEntries={['/']}>
+            <Routes>
+              <Route path="/" element={<DashboardPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AppProvider>,
+      );
+
+    // e.g. the frontend is deployed before the list_quiz_weak_summaries migration
+    const weakSpy = vi.spyOn(studyRepo, 'listWeakSummaries').mockRejectedValue(new Error('function not found'));
+    const first = renderDashboard();
+    expect(await screen.findByText('進行中 (1 / 2問)')).toBeInTheDocument();
+    expect(screen.queryByText(/苦手/)).not.toBeInTheDocument();
+    first.unmount();
+    weakSpy.mockRestore();
+
+    vi.spyOn(studyRepo, 'listSessions').mockRejectedValue(new Error('network error'));
+    renderDashboard();
+    expect(await screen.findByText('苦手（正答率60%以下）: 1問')).toBeInTheDocument();
+    expect(screen.queryByText(/進行中/)).not.toBeInTheDocument();
+  });
+
   it('fetches study status once when quizzes exist, skips when empty, and ignores identical user emissions', async () => {
     const baseUser: User = {
       id: 'stable-u1',

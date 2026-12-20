@@ -99,6 +99,8 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
    - `quiz_shares` / `quiz_share_imports` テーブル、共有管理・取得・インポート用 RPC（`enable_quiz_share`, `disable_quiz_share`, `regenerate_quiz_share`, `get_shared_quiz_summary`, `import_shared_quiz`）
 3. `supabase/migrations/20261118000000_create_study_history.sql`
    - `question_stats` / `quiz_sessions` テーブル、所有者のみの RLS、`record_question_answer` RPC
+4. `supabase/migrations/20261221000000_add_list_quiz_weak_summaries.sql`
+   - ダッシュボード用に問題集ごとの回答済み問題数・苦手（正答率60%以下）問題数を集計する `list_quiz_weak_summaries` RPC
 
 ### 2. Google OAuth ログイン設定（任意）
 

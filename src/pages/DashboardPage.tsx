@@ -85,13 +85,19 @@ export function DashboardPage() {
       return;
     }
     let active = true;
-    Promise.all([studyRepository.listSessions(userId), studyRepository.listWeakSummaries(userId)])
-      .then(([sessions, weakSummaries]) => {
-        if (!active) return;
-        setSessionsByQuiz(new Map(sessions.map((s) => [s.quizId, s])));
-        setWeakByQuiz(new Map(weakSummaries.map((w) => [w.quizId, w])));
-      })
-      .catch(() => undefined);
+    // Each badge loads independently: one failing (e.g. the RPC is not migrated yet) keeps the other.
+    void Promise.allSettled([
+      studyRepository.listSessions(userId),
+      studyRepository.listWeakSummaries(userId),
+    ]).then(([sessions, weakSummaries]) => {
+      if (!active) return;
+      if (sessions.status === 'fulfilled') {
+        setSessionsByQuiz(new Map(sessions.value.map((s) => [s.quizId, s])));
+      }
+      if (weakSummaries.status === 'fulfilled') {
+        setWeakByQuiz(new Map(weakSummaries.value.map((w) => [w.quizId, w])));
+      }
+    });
     return () => {
       active = false;
     };
