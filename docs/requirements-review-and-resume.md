@@ -1,6 +1,8 @@
 # 要件定義書：学習履歴・苦手復習 & 途中再開機能
 
-> 最終更新: 2026-11-18（レビューでの決定事項を反映：正答率は全回答の累積、中断セッションは確認なしで上書き、ダッシュボードの全体正答率は表示しない、RLSでの所有者チェック、保存失敗時の扱い、スコープ外の明記）
+> 最終更新: 2026-12-21（Issue #46 を反映：ダッシュボードの苦手問題数を DB 側で問題集ごとに集計して取得する。§3.4・§4.3）
+>
+> 2026-11-18（レビューでの決定事項を反映：正答率は全回答の累積、中断セッションは確認なしで上書き、ダッシュボードの全体正答率は表示しない、RLSでの所有者チェック、保存失敗時の扱い、スコープ外の明記）
 
 ## 1. 目的・ゴール
 既存の「CSV Quiz Studio」に対して、ユーザーの学習効率を高める以下の2機能を追加する。
@@ -93,6 +95,11 @@ sequenceDiagram
   - **途中経過バッジ**：進行中セッションがある場合、`進行中 (3 / 20問)` のバッジを表示。
   - **苦手問題数**：回答済み問題がある問題集には、`苦手（正答率60%以下）: ◯問` を表示。
   - 問題集全体の正答率は表示しない。
+- **ダッシュボードでの取得方法（Issue #46）**：
+  - 苦手問題数は、全問題の成績（`question_stats` の行）をクライアントに取得して数えるのではなく、DB 関数 `list_quiz_weak_summaries()`（§4.3）で **問題集ごとに「回答済みの問題数」と「苦手問題数」を集計した1行ずつ** を受け取って表示する。
+  - これにより、累計の回答済み問題数が Supabase（PostgREST）の1回あたりの取得上限（1,000行）を超えても、苦手問題数が切り捨てられない。
+  - 「苦手」の判定は §3.2 と同じ（累積正答率 60% 以下。`correct_count * 100 <= 60 * attempts_count`）。
+  - クイズ設定画面（プレイ画面）は従来どおり、その問題集の成績（`listStats(userId, quizId)`）を取得する。
 
 ### 3.5 制約・スコープ外
 - **再アップロードで成績はリセットされる**：アプリ上での問題編集機能がないため、誤字修正等でファイルを再アップロードすると別の問題集として登録され、成績・中断状態は引き継がれない。既存の問題集への上書きアップロードはスコープ外とする。
@@ -158,3 +165,26 @@ create table public.quiz_sessions (
 ```
 - `target_filter`：`all`＝すべての問題、`recent_wrong`＝直近で間違えた問題、`low_accuracy`＝正答率60%以下、`retry_wrong`＝リザルト画面の「間違えた問題だけ解く」。
 - **RLSポリシー**：両テーブルとも `(select auth.uid()) = user_id` の SELECT / INSERT / UPDATE / DELETE ポリシーを設定し、他ユーザーのデータには一切アクセスできないようにする。`quiz_sessions` の INSERT / UPDATE は、加えて `quiz_id` の問題集が本人のものであることを `with check` で確認する（4.1と同じ考え方）。
+
+### 4.3 `public.list_quiz_weak_summaries()` 関数（Issue #46）
+ダッシュボードの苦手問題数バッジ用に、呼び出したユーザーの成績を問題集ごとに集計して返す。
+```sql
+create or replace function public.list_quiz_weak_summaries()
+returns table (quiz_id uuid, answered_count integer, weak_count integer)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select
+    s.quiz_id,
+    count(*)::integer as answered_count,
+    (count(*) filter (where s.correct_count * 100 <= 60 * s.attempts_count))::integer as weak_count
+  from public.question_stats s
+  where s.user_id = (select auth.uid()) and s.attempts_count >= 1
+  group by s.quiz_id;
+$$;
+```
+- 1問題集につき1行（回答済みの問題が1問以上ある問題集のみ）を返す。
+- `security invoker` のため `question_stats` の RLS がそのまま適用され、本人の成績しか集計されない。実行権限は `authenticated` のみ。
+

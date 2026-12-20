@@ -6,6 +6,7 @@ import type {
   Question,
   Quiz,
   QuizShare,
+  QuizSummary,
   SharedQuizSummary,
   User,
 } from '../domain/types';
@@ -50,6 +51,28 @@ function toQuizShare(row: QuizShareRow): QuizShare {
     isActive: row.is_active,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+interface QuizSummaryRow {
+  id: string;
+  user_id: string;
+  title: string;
+  created_at: string;
+  /** PostgREST の埋め込みカウント（questions(count)） */
+  questions: Array<{ count: number }> | null;
+}
+
+/** 一覧用: 問題本文・選択肢・解説は取得せず、問題数だけを埋め込みで数える。 */
+const QUIZ_SUMMARY_SELECT = 'id, user_id, title, created_at, questions(count)';
+
+function toQuizSummary(row: QuizSummaryRow): QuizSummary {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    title: row.title,
+    createdAt: row.created_at,
+    questionCount: row.questions?.[0]?.count ?? 0,
   };
 }
 
@@ -466,14 +489,14 @@ export class SupabaseAuthRepository implements AuthRepository {
 export class SupabaseQuizRepository implements QuizRepository {
   constructor(private readonly client: SupabaseClient) {}
 
-  async listByUser(userId: string): Promise<Quiz[]> {
+  async listSummariesByUser(userId: string): Promise<QuizSummary[]> {
     const { data, error } = await this.client
       .from('quizzes')
-      .select(QUIZ_SELECT)
+      .select(QUIZ_SUMMARY_SELECT)
       .eq('user_id', userId)
       .order('created_at', { ascending: false });
     if (error) throw new Error(error.message);
-    return (data as unknown as QuizRow[]).map(toQuiz);
+    return ((data ?? []) as unknown as QuizSummaryRow[]).map(toQuizSummary);
   }
 
   async getById(quizId: string, userId: string): Promise<Quiz | null> {

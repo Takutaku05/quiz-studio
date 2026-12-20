@@ -4,6 +4,7 @@ import type {
   QuestionStat,
   QuizMode,
   QuizSession,
+  QuizWeakSummary,
   ReviewFilter,
   SaveQuizSessionInput,
 } from '../domain/types';
@@ -16,6 +17,12 @@ interface QuestionStatRow {
   correct_count: number;
   last_is_correct: boolean;
   last_answered_at: string;
+}
+
+interface QuizWeakSummaryRow {
+  quiz_id: string;
+  answered_count: number;
+  weak_count: number;
 }
 
 interface QuizSessionRow {
@@ -77,17 +84,28 @@ export class SupabaseStudyRepository implements StudyRepository {
     if (error) throw new Error(error.message);
   }
 
-  async listStats(userId: string, quizId?: string): Promise<QuestionStat[]> {
-    let query = this.client.from('question_stats').select(STAT_COLUMNS).eq('user_id', userId);
-    if (quizId !== undefined) {
-      query = query.eq('quiz_id', quizId);
-    }
-    const { data, error } = await query;
+  async listStats(userId: string, quizId: string): Promise<QuestionStat[]> {
+    const { data, error } = await this.client
+      .from('question_stats')
+      .select(STAT_COLUMNS)
+      .eq('user_id', userId)
+      .eq('quiz_id', quizId);
     if (error) {
       if (error.code === INVALID_TEXT_REPRESENTATION) return [];
       throw new Error(error.message);
     }
     return ((data ?? []) as QuestionStatRow[]).map(toQuestionStat);
+  }
+
+  /** DB 側で問題集ごとに集計するので、成績の行数が PostgREST の取得上限を超えても切り捨てられない。 */
+  async listWeakSummaries(_userId: string): Promise<QuizWeakSummary[]> {
+    const { data, error } = await this.client.rpc('list_quiz_weak_summaries');
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as QuizWeakSummaryRow[]).map((row) => ({
+      quizId: row.quiz_id,
+      answeredCount: row.answered_count,
+      weakCount: row.weak_count,
+    }));
   }
 
   async getSession(userId: string, quizId: string): Promise<QuizSession | null> {

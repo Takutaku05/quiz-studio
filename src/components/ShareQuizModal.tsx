@@ -12,12 +12,15 @@ import {
 } from 'lucide-react';
 import { toString as renderQrSvg } from 'qrcode';
 import { triggerFileDownload } from '../domain/csvTemplate';
-import type { Quiz, QuizShare } from '../domain/types';
+import type { QuizShare, QuizSummary } from '../domain/types';
 import { buildShareUrl } from '../lib/shareRedirect';
 import type { QuizRepository } from '../repositories/types';
 
+/** 共有モーダルが使う問題集の情報（問題本文は不要）。 */
+export type ShareableQuiz = Pick<QuizSummary, 'id' | 'title' | 'questionCount'>;
+
 interface ShareQuizModalProps {
-  quiz: Quiz | null;
+  quiz: ShareableQuiz | null;
   userId: string;
   quizRepository: QuizRepository;
   onClose: () => void;
@@ -242,7 +245,7 @@ export function ShareQuizModal({
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-bold text-slate-900 truncate">{quiz.title}</p>
-              <p className="text-xs text-slate-500 mt-0.5">{quiz.questions.length}問</p>
+              <p className="text-xs text-slate-500 mt-0.5">{quiz.questionCount}問</p>
             </div>
             {share && (
               <span

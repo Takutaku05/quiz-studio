@@ -39,17 +39,36 @@ describe('Bolt 10: LocalStudyRepository', () => {
     expect(typeof q1?.lastAnsweredAt).toBe('string');
   });
 
-  it('separates stats by user and filters by quiz only when quizId is given', async () => {
+  it('separates stats by user and by quiz', async () => {
     const repo = new LocalStudyRepository();
     await repo.recordAnswer('u1', { quizId: 'quiz-1', questionId: 'q1', isCorrect: true });
     await repo.recordAnswer('u1', { quizId: 'quiz-2', questionId: 'q9', isCorrect: true });
     await repo.recordAnswer('u2', { quizId: 'quiz-1', questionId: 'q1', isCorrect: false });
 
     expect(await repo.listStats('u1', 'quiz-1')).toHaveLength(1);
-    expect((await repo.listStats('u1')).map((s) => s.questionId).sort()).toEqual(['q1', 'q9']);
+    expect((await repo.listStats('u1', 'quiz-2')).map((s) => s.questionId)).toEqual(['q9']);
     const otherUser = await repo.listStats('u2', 'quiz-1');
     expect(otherUser).toHaveLength(1);
     expect(otherUser[0]).toMatchObject({ attemptsCount: 1, correctCount: 0 });
+  });
+
+  it('summarizes answered and weak questions per quiz for the user only', async () => {
+    const repo = new LocalStudyRepository();
+    // quiz-1: q1 = 1/2 (50%, weak), q2 = 1/1 (100%)
+    await repo.recordAnswer('u1', { quizId: 'quiz-1', questionId: 'q1', isCorrect: true });
+    await repo.recordAnswer('u1', { quizId: 'quiz-1', questionId: 'q1', isCorrect: false });
+    await repo.recordAnswer('u1', { quizId: 'quiz-1', questionId: 'q2', isCorrect: true });
+    // quiz-2: q9 = 0/1 (weak)
+    await repo.recordAnswer('u1', { quizId: 'quiz-2', questionId: 'q9', isCorrect: false });
+    // another user's answers are not counted
+    await repo.recordAnswer('u2', { quizId: 'quiz-1', questionId: 'q3', isCorrect: false });
+
+    const summaries = await repo.listWeakSummaries('u1');
+    expect([...summaries].sort((a, b) => a.quizId.localeCompare(b.quizId))).toEqual([
+      { quizId: 'quiz-1', answeredCount: 2, weakCount: 1 },
+      { quizId: 'quiz-2', answeredCount: 1, weakCount: 1 },
+    ]);
+    expect(await repo.listWeakSummaries('nobody')).toEqual([]);
   });
 
   it('keeps one session per user and quiz, overwrites on save, and deletes it', async () => {

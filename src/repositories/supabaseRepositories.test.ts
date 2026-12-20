@@ -176,6 +176,50 @@ describe('SupabaseAuthRepository.signUp', () => {
   });
 });
 
+describe('SupabaseQuizRepository.listSummariesByUser', () => {
+  it('fetches only list metadata and the embedded question count, newest first', async () => {
+    const calls: Array<[string, unknown[]]> = [];
+    const rows = [
+      { id: 'q2', user_id: 'u1', title: '新しい', created_at: '2026-02-01T00:00:00Z', questions: [{ count: 100 }] },
+      { id: 'q1', user_id: 'u1', title: '古い', created_at: '2026-01-01T00:00:00Z', questions: [] },
+    ];
+    const builder: Record<string, unknown> = {};
+    for (const method of ['select', 'eq']) {
+      builder[method] = (...args: unknown[]) => {
+        calls.push([method, args]);
+        return builder;
+      };
+    }
+    builder.order = (...args: unknown[]) => {
+      calls.push(['order', args]);
+      return Promise.resolve({ data: rows, error: null });
+    };
+    const from = vi.fn(() => builder);
+    const client = { from } as unknown as SupabaseClient;
+
+    await expect(new SupabaseQuizRepository(client).listSummariesByUser('u1')).resolves.toEqual([
+      { id: 'q2', userId: 'u1', title: '新しい', createdAt: '2026-02-01T00:00:00Z', questionCount: 100 },
+      { id: 'q1', userId: 'u1', title: '古い', createdAt: '2026-01-01T00:00:00Z', questionCount: 0 },
+    ]);
+    expect(from).toHaveBeenCalledWith('quizzes');
+    const select = calls.find(([m]) => m === 'select')?.[1][0] as string;
+    expect(select.replace(/\s/g, '')).toBe('id,user_id,title,created_at,questions(count)');
+    expect(select).not.toMatch(/question,|choice|explanation/);
+    expect(calls).toContainEqual(['eq', ['user_id', 'u1']]);
+    expect(calls).toContainEqual(['order', ['created_at', { ascending: false }]]);
+  });
+
+  it('throws when listing fails', async () => {
+    const builder = {
+      select: () => builder,
+      eq: () => builder,
+      order: () => Promise.resolve({ data: null, error: { message: 'boom' } }),
+    };
+    const client = { from: () => builder } as unknown as SupabaseClient;
+    await expect(new SupabaseQuizRepository(client).listSummariesByUser('u1')).rejects.toThrow('boom');
+  });
+});
+
 describe('SupabaseQuizRepository.getById', () => {
   it('maps rows to a Quiz with questions sorted by order', async () => {
     const row = {

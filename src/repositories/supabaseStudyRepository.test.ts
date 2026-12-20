@@ -73,7 +73,7 @@ describe('Bolt 10: SupabaseStudyRepository', () => {
     ).rejects.toThrow('permission denied');
   });
 
-  it('maps stat rows and filters by quiz only when quizId is given', async () => {
+  it('maps stat rows of one quiz', async () => {
     const row = {
       quiz_id: 'quiz-1',
       question_id: 'q1',
@@ -97,10 +97,30 @@ describe('Bolt 10: SupabaseStudyRepository', () => {
     ]);
     expect(withQuiz.calls).toContainEqual(['eq', ['user_id', 'u1']]);
     expect(withQuiz.calls).toContainEqual(['eq', ['quiz_id', 'quiz-1']]);
+  });
 
-    const allQuizzes = queryBuilder({ data: [] });
-    await new SupabaseStudyRepository(clientWith(allQuizzes.builder)).listStats('u1');
-    expect(allQuizzes.calls.filter(([m, args]) => m === 'eq' && args[0] === 'quiz_id')).toEqual([]);
+  it('lists per-quiz weak summaries through the list_quiz_weak_summaries RPC', async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: [
+        { quiz_id: 'quiz-1', answered_count: 1500, weak_count: 321 },
+        { quiz_id: 'quiz-2', answered_count: 3, weak_count: 0 },
+      ],
+      error: null,
+    });
+    const client = clientWith(queryBuilder({}).builder, rpc);
+
+    await expect(new SupabaseStudyRepository(client).listWeakSummaries('u1')).resolves.toEqual([
+      { quizId: 'quiz-1', answeredCount: 1500, weakCount: 321 },
+      { quizId: 'quiz-2', answeredCount: 3, weakCount: 0 },
+    ]);
+    expect(rpc).toHaveBeenCalledWith('list_quiz_weak_summaries');
+    expect(client.from).not.toHaveBeenCalled();
+  });
+
+  it('throws when listing weak summaries fails', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: { message: 'permission denied' } });
+    const repo = new SupabaseStudyRepository(clientWith(queryBuilder({}).builder, rpc));
+    await expect(repo.listWeakSummaries('u1')).rejects.toThrow('permission denied');
   });
 
   it('gets and lists sessions mapped to the domain shape', async () => {

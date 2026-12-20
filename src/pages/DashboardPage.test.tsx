@@ -339,9 +339,11 @@ describe('Bolt 13: DashboardPage study status', () => {
 
     const quizRepo = new LocalQuizRepository();
     const studyRepo = new LocalStudyRepository();
-    const listByUserSpy = vi.spyOn(quizRepo, 'listByUser');
+    const listSummariesSpy = vi.spyOn(quizRepo, 'listSummariesByUser');
     const listSessionsSpy = vi.spyOn(studyRepo, 'listSessions');
+    const listWeakSummariesSpy = vi.spyOn(studyRepo, 'listWeakSummaries');
     const listStatsSpy = vi.spyOn(studyRepo, 'listStats');
+    const getByIdSpy = vi.spyOn(quizRepo, 'getById');
 
     // Case 1: 0 quizzes -> skips studyRepository queries completely
     const emptyRender = render(
@@ -354,9 +356,9 @@ describe('Bolt 13: DashboardPage study status', () => {
       </AppProvider>,
     );
     expect(await screen.findByText('まだ問題集がありません')).toBeInTheDocument();
-    expect(listByUserSpy).toHaveBeenCalledTimes(1);
+    expect(listSummariesSpy).toHaveBeenCalledTimes(1);
     expect(listSessionsSpy).not.toHaveBeenCalled();
-    expect(listStatsSpy).not.toHaveBeenCalled();
+    expect(listWeakSummariesSpy).not.toHaveBeenCalled();
     emptyRender.unmount();
 
     // Case 2: quizzes exist -> fetches study status once and does not refetch on TOKEN_REFRESHED
@@ -374,9 +376,9 @@ describe('Bolt 13: DashboardPage study status', () => {
         },
       ],
     });
-    listByUserSpy.mockClear();
+    listSummariesSpy.mockClear();
     listSessionsSpy.mockClear();
-    listStatsSpy.mockClear();
+    listWeakSummariesSpy.mockClear();
 
     render(
       <AppProvider authRepository={authRepo} quizRepository={quizRepo} studyRepository={studyRepo}>
@@ -391,18 +393,21 @@ describe('Bolt 13: DashboardPage study status', () => {
     expect(await screen.findByText('安定フェッチテスト')).toBeInTheDocument();
     await waitFor(() => {
       expect(listSessionsSpy).toHaveBeenCalledTimes(1);
-      expect(listStatsSpy).toHaveBeenCalledTimes(1);
+      expect(listWeakSummariesSpy).toHaveBeenCalledTimes(1);
     });
-    expect(listByUserSpy).toHaveBeenCalledTimes(1);
+    expect(listSummariesSpy).toHaveBeenCalledTimes(1);
 
     act(() => {
       authListener?.({ ...baseUser });
     });
 
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(listByUserSpy).toHaveBeenCalledTimes(1);
+    expect(listSummariesSpy).toHaveBeenCalledTimes(1);
     expect(listSessionsSpy).toHaveBeenCalledTimes(1);
-    expect(listStatsSpy).toHaveBeenCalledTimes(1);
+    expect(listWeakSummariesSpy).toHaveBeenCalledTimes(1);
+    // The dashboard never downloads every stat row or the question bodies.
+    expect(listStatsSpy).not.toHaveBeenCalled();
+    expect(getByIdSpy).not.toHaveBeenCalled();
     expect(screen.queryByText('読み込み中...')).not.toBeInTheDocument();
   });
 });

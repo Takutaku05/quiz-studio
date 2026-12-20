@@ -55,7 +55,7 @@ describe('ShareQuizModal', () => {
     try {
       render(
         <ShareQuizModal
-          quiz={quiz}
+          quiz={{ id: quiz.id, title: quiz.title, questionCount: quiz.questions.length }}
           userId={owner.id}
           quizRepository={quizRepo}
           onClose={vi.fn()}
@@ -114,7 +114,7 @@ describe('ShareQuizModal', () => {
 
     render(
       <ShareQuizModal
-        quiz={quiz}
+        quiz={{ id: quiz.id, title: quiz.title, questionCount: quiz.questions.length }}
         userId={owner.id}
         quizRepository={quizRepo}
         onClose={vi.fn()}

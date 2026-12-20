@@ -24,6 +24,15 @@ export interface Quiz {
   questions: Question[];
 }
 
+/** ダッシュボード一覧用の問題集の要約（問題本文を含まない）。 */
+export interface QuizSummary {
+  id: string;
+  userId: string;
+  title: string;
+  createdAt: string;
+  questionCount: number;
+}
+
 export interface User {
   id: string;
   email: string;
@@ -77,6 +86,13 @@ export interface QuestionStat {
   correctCount: number;
   lastIsCorrect: boolean;
   lastAnsweredAt: string;
+}
+
+/** 問題集ごとの回答済み問題数と苦手（正答率60%以下）の問題数。 */
+export interface QuizWeakSummary {
+  quizId: string;
+  answeredCount: number;
+  weakCount: number;
 }
 
 export interface QuizSession {
