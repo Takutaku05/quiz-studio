@@ -6,6 +6,8 @@ import type {
   Quiz,
   QuizSession,
   QuizShare,
+  QuizSummary,
+  QuizWeakSummary,
   SaveQuizSessionInput,
   SharedQuizSummary,
   User,
@@ -32,7 +34,8 @@ export interface AuthRepository {
 }
 
 export interface QuizRepository {
-  listByUser(userId: string): Promise<Quiz[]>;
+  /** 一覧表示用。問題本文は取得せず、問題数だけを返す（作成日の新しい順） */
+  listSummariesByUser(userId: string): Promise<QuizSummary[]>;
   getById(quizId: string, userId: string): Promise<Quiz | null>;
   create(userId: string, input: CreateQuizInput): Promise<Quiz>;
   delete(quizId: string, userId: string): Promise<boolean>;
@@ -52,8 +55,13 @@ export interface RecordAnswerInput {
 
 export interface StudyRepository {
   recordAnswer(userId: string, input: RecordAnswerInput): Promise<void>;
-  /** quizId を省略すると本人の全問題集の成績を返す */
-  listStats(userId: string, quizId?: string): Promise<QuestionStat[]>;
+  /** その問題集の本人の成績を返す */
+  listStats(userId: string, quizId: string): Promise<QuestionStat[]>;
+  /**
+   * 本人の成績を問題集ごとに集計して返す（回答済みの問題がある問題集のみ）。
+   * Supabase 版は DB 関数がログイン中のユーザー（auth.uid()）で集計するため userId を使わない。
+   */
+  listWeakSummaries(userId: string): Promise<QuizWeakSummary[]>;
   getSession(userId: string, quizId: string): Promise<QuizSession | null>;
   listSessions(userId: string): Promise<QuizSession[]>;
   /** (userId, quizId) ごとに1件。既存のセッションは確認なしで上書きする */

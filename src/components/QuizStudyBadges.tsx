@@ -1,14 +1,13 @@
-import { countWeakQuestions } from '../domain/studyFilters';
-import type { QuestionStat, QuizSession } from '../domain/types';
+import type { QuizSession, QuizWeakSummary } from '../domain/types';
 
 interface QuizStudyBadgesProps {
   session: QuizSession | null;
-  /** その問題集の成績のみ */
-  stats: readonly QuestionStat[];
+  /** その問題集の回答済み問題数・苦手問題数（未回答なら null） */
+  weakSummary: QuizWeakSummary | null;
 }
 
-export function QuizStudyBadges({ session, stats }: QuizStudyBadgesProps) {
-  const hasAnswers = stats.length > 0;
+export function QuizStudyBadges({ session, weakSummary }: QuizStudyBadgesProps) {
+  const hasAnswers = (weakSummary?.answeredCount ?? 0) > 0;
   if (!session && !hasAnswers) return null;
 
   return (
@@ -20,7 +19,7 @@ export function QuizStudyBadges({ session, stats }: QuizStudyBadgesProps) {
       )}
       {hasAnswers && (
         <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 font-medium">
-          苦手（正答率60%以下）: {countWeakQuestions(stats)}問
+          苦手（正答率60%以下）: {weakSummary?.weakCount ?? 0}問
         </span>
       )}
     </div>

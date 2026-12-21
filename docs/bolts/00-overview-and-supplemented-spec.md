@@ -20,6 +20,8 @@ Supabase（Auth + PostgreSQL + RLS）実装と `localStorage` 実装をリポジ
 - **User**: `{ id: string, email: string, createdAt: string }`
 - **Quiz**: `{ id: string, userId: string, title: string, createdAt: string, questions: Question[] }`
 - **Question**: `{ id: string, quizId: string, orderIndex: number, question: string, choice1: string, choice2: string, choice3: string | null, choice4: string | null, answer: 1 | 2 | 3 | 4, explanation: string | null }`
+- **QuizSummary**: `{ id: string, userId: string, title: string, createdAt: string, questionCount: number }`（ダッシュボード一覧用。問題本文を含まない。Bolt 18）
+- **QuizWeakSummary**: `{ quizId: string, answeredCount: number, weakCount: number }`（問題集ごとの回答済み問題数・苦手問題数。Bolt 18）
 - **QuizShare**: `{ id: string, quizId: string, token: string, isActive: boolean, createdAt: string, updatedAt: string }`（Bolt 09）
 - **PasskeyCredential**: `{ id: string, friendlyName: string | null, createdAt: string, lastUsedAt: string | null }`（Bolt 07）
 
@@ -48,3 +50,4 @@ Supabase（Auth + PostgreSQL + RLS）実装と `localStorage` 実装をリポジ
 | Bolt 15 | 「AIで問題集を作る」2ステップ導線 | UI (Dashboard / Modal) | ダッシュボード「AIで問題集を作る」ボタン、プロンプトコピー画面→結果貼り付け画面への遷移、貼り付け画面上部の再コピーボタン |
 | Bolt 16 | PWA 化（ホーム画面に追加） | Static Assets / Infra | Web App Manifest、`index.html` の iOS 用メタタグ、キャッシュなし Service Worker と本番のみの登録処理 |
 | Bolt 17 | 「ホーム画面に追加」の案内 | Presentation | スマホ・iPad のダッシュボードに案内バナー。Android は `beforeinstallprompt` のボタン、iOS は手順表示、30 日間の非表示 |
+| Bolt 18 | ダッシュボードの軽量化（一覧・苦手問題数） | DB / Repository / UI (Dashboard) | 問題数のみの一覧取得、`list_quiz_weak_summaries` による問題集ごとの苦手数集計、1,000行上限で切り捨てられないこと |

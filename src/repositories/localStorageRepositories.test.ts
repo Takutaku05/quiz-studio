@@ -116,9 +116,17 @@ describe('Bolt 03: localStorageRepositories', () => {
       });
 
       // User A sees only Quiz A
-      const listA = await quizRepo.listByUser(userA.id);
-      expect(listA).toHaveLength(1);
-      expect(listA[0].id).toBe(quizA.id);
+      const listA = await quizRepo.listSummariesByUser(userA.id);
+      expect(listA).toEqual([
+        {
+          id: quizA.id,
+          userId: userA.id,
+          title: quizA.title,
+          createdAt: quizA.createdAt,
+          questionCount: quizA.questions.length,
+        },
+      ]);
+      expect(listA[0]).not.toHaveProperty('questions');
 
       // User B cannot fetch or delete Quiz A
       expect(await quizRepo.getById(quizA.id, userB.id)).toBeNull();
@@ -127,8 +135,8 @@ describe('Bolt 03: localStorageRepositories', () => {
 
       // Owner User A can delete Quiz A, while Quiz B remains untouched
       expect(await quizRepo.delete(quizA.id, userA.id)).toBe(true);
-      expect(await quizRepo.listByUser(userA.id)).toEqual([]);
-      expect(await quizRepo.listByUser(userB.id)).toHaveLength(1);
+      expect(await quizRepo.listSummariesByUser(userA.id)).toEqual([]);
+      expect(await quizRepo.listSummariesByUser(userB.id)).toHaveLength(1);
       expect(await quizRepo.getById(quizB.id, userB.id)).not.toBeNull();
     });
 
@@ -182,7 +190,7 @@ describe('Bolt 03: localStorageRepositories', () => {
         questionCount: 1,
         status: 'own_quiz',
       });
-      expect(await quizRepo.listByUser(owner.id)).toHaveLength(1);
+      expect(await quizRepo.listSummariesByUser(owner.id)).toHaveLength(1);
 
       // Recipient imports as a separate copy
       const imported = await quizRepo.importByShareToken(share.token, recipient.id);
@@ -199,7 +207,7 @@ describe('Bolt 03: localStorageRepositories', () => {
         questionCount: 1,
         status: 'already_imported',
       });
-      expect(await quizRepo.listByUser(recipient.id)).toHaveLength(1);
+      expect(await quizRepo.listSummariesByUser(recipient.id)).toHaveLength(1);
 
       // Deleting the original quiz leaves the recipient's copy intact
       expect(await quizRepo.delete(ownerQuiz.id, owner.id)).toBe(true);

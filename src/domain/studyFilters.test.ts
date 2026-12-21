@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   countReviewTargets,
-  countWeakQuestions,
   filterQuestionsByReview,
   isLowAccuracy,
+  summarizeWeakQuestionsByQuiz,
 } from './studyFilters';
 import type { Question, QuestionStat } from './types';
 
@@ -32,6 +32,8 @@ describe('Bolt 11: isLowAccuracy', () => {
     expect(isLowAccuracy(stat('q', 3, 2, true))).toBe(false); // 66.7%
     expect(isLowAccuracy(stat('q', 1, 0, false))).toBe(true); // 0%
     expect(isLowAccuracy(stat('q', 1, 1, true))).toBe(false); // 100%
+    expect(isLowAccuracy(stat('q', 35, 21, true))).toBe(true); // exactly 60% with a larger count
+    expect(isLowAccuracy(stat('q', 1000, 601, true))).toBe(false); // 60.1%
   });
 
   it('never treats an unanswered stat as weak', () => {
@@ -67,9 +69,22 @@ describe('Bolt 11: filterQuestionsByReview / countReviewTargets', () => {
   });
 });
 
-describe('Bolt 11: countWeakQuestions', () => {
-  it('counts stats at or below 60% accuracy', () => {
-    expect(countWeakQuestions([stat('a', 5, 3, true), stat('b', 3, 2, false), stat('c', 1, 0, false)])).toBe(2);
-    expect(countWeakQuestions([])).toBe(0);
+describe('Bolt 18: summarizeWeakQuestionsByQuiz', () => {
+  it('counts answered and weak (<= 60%) questions per quiz', () => {
+    const summaries = summarizeWeakQuestionsByQuiz([
+      stat('a', 5, 3, true), // 60% -> weak
+      stat('b', 3, 2, false), // 66.7%
+      stat('c', 1, 0, false), // 0% -> weak
+      stat('d', 2, 2, true, 'quiz-2'), // 100%
+    ]);
+    expect(summaries).toEqual([
+      { quizId: 'quiz-1', answeredCount: 3, weakCount: 2 },
+      { quizId: 'quiz-2', answeredCount: 1, weakCount: 0 },
+    ]);
+  });
+
+  it('ignores stats without any attempt and returns nothing for no stats', () => {
+    expect(summarizeWeakQuestionsByQuiz([stat('a', 0, 0, false)])).toEqual([]);
+    expect(summarizeWeakQuestionsByQuiz([])).toEqual([]);
   });
 });

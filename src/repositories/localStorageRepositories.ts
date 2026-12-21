@@ -4,6 +4,7 @@ import type {
   Question,
   Quiz,
   QuizShare,
+  QuizSummary,
   SharedQuizSummary,
   User,
 } from '../domain/types';
@@ -182,11 +183,18 @@ export class LocalAuthRepository implements AuthRepository {
 export class LocalQuizRepository implements QuizRepository {
   private readonly inFlightImports = new Map<string, Promise<ImportSharedQuizResult>>();
 
-  async listByUser(userId: string): Promise<Quiz[]> {
+  async listSummariesByUser(userId: string): Promise<QuizSummary[]> {
     const quizzes = readJson<Quiz[]>(STORAGE_KEYS.QUIZZES, []);
     return quizzes
       .filter((q) => q.userId === userId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((q) => ({
+        id: q.id,
+        userId: q.userId,
+        title: q.title,
+        createdAt: q.createdAt,
+        questionCount: q.questions.length,
+      }));
   }
 
   async getById(quizId: string, userId: string): Promise<Quiz | null> {

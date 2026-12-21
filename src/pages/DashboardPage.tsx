@@ -25,9 +25,9 @@ import { downloadXlsxTemplate } from '../domain/xlsxTemplate';
 import type {
   ImportSharedQuizResult,
   ParsedQuestion,
-  QuestionStat,
-  Quiz,
   QuizSession,
+  QuizSummary,
+  QuizWeakSummary,
 } from '../domain/types';
 import { QuizStudyBadges } from '../components/QuizStudyBadges';
 
@@ -37,14 +37,14 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const userId = user?.id;
 
-  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
+  const [quizzes, setQuizzes] = useState<QuizSummary[]>([]);
   const [sessionsByQuiz, setSessionsByQuiz] = useState<Map<string, QuizSession>>(new Map());
-  const [statsByQuiz, setStatsByQuiz] = useState<Map<string, QuestionStat[]>>(new Map());
+  const [weakByQuiz, setWeakByQuiz] = useState<Map<string, QuizWeakSummary>>(new Map());
   const [loading, setLoading] = useState(true);
   const [isAiCreationOpen, setIsAiCreationOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isPasskeyOpen, setIsPasskeyOpen] = useState(false);
-  const [sharingQuiz, setSharingQuiz] = useState<Quiz | null>(null);
+  const [sharingQuiz, setSharingQuiz] = useState<QuizSummary | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [downloadingXlsx, setDownloadingXlsx] = useState(false);
   const [templateError, setTemplateError] = useState<string | null>(null);
@@ -65,7 +65,7 @@ export function DashboardPage() {
     if (!userId) return;
     setLoading(true);
     try {
-      const list = await quizRepository.listByUser(userId);
+      const list = await quizRepository.listSummariesByUser(userId);
       setQuizzes(list);
     } finally {
       setLoading(false);
@@ -81,21 +81,23 @@ export function DashboardPage() {
     if (!userId || loading) return;
     if (quizzes.length === 0) {
       setSessionsByQuiz(new Map());
-      setStatsByQuiz(new Map());
+      setWeakByQuiz(new Map());
       return;
     }
     let active = true;
-    Promise.all([studyRepository.listSessions(userId), studyRepository.listStats(userId)])
-      .then(([sessions, stats]) => {
-        if (!active) return;
-        setSessionsByQuiz(new Map(sessions.map((s) => [s.quizId, s])));
-        const grouped = new Map<string, QuestionStat[]>();
-        for (const stat of stats) {
-          grouped.set(stat.quizId, [...(grouped.get(stat.quizId) ?? []), stat]);
-        }
-        setStatsByQuiz(grouped);
-      })
-      .catch(() => undefined);
+    // Each badge loads independently: one failing (e.g. the RPC is not migrated yet) keeps the other.
+    void Promise.allSettled([
+      studyRepository.listSessions(userId),
+      studyRepository.listWeakSummaries(userId),
+    ]).then(([sessions, weakSummaries]) => {
+      if (!active) return;
+      if (sessions.status === 'fulfilled') {
+        setSessionsByQuiz(new Map(sessions.value.map((s) => [s.quizId, s])));
+      }
+      if (weakSummaries.status === 'fulfilled') {
+        setWeakByQuiz(new Map(weakSummaries.value.map((w) => [w.quizId, w])));
+      }
+    });
     return () => {
       active = false;
     };
@@ -332,13 +334,13 @@ export function DashboardPage() {
                     </h2>
                     <div className="flex items-center gap-3 mt-2 text-xs text-slate-500">
                       <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-medium">
-                        {quiz.questions.length}問
+                        {quiz.questionCount}問
                       </span>
                       <span>作成日: {createdDate}</span>
                     </div>
                     <QuizStudyBadges
                       session={sessionsByQuiz.get(quiz.id) ?? null}
-                      stats={statsByQuiz.get(quiz.id) ?? []}
+                      weakSummary={weakByQuiz.get(quiz.id) ?? null}
                     />
                   </div>
 

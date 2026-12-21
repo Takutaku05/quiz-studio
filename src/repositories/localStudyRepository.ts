@@ -1,4 +1,5 @@
-import type { QuestionStat, QuizSession, SaveQuizSessionInput } from '../domain/types';
+import { summarizeWeakQuestionsByQuiz } from '../domain/studyFilters';
+import type { QuestionStat, QuizSession, QuizWeakSummary, SaveQuizSessionInput } from '../domain/types';
 import type { RecordAnswerInput, StudyRepository } from './types';
 
 const STUDY_STORAGE_KEYS = {
@@ -78,10 +79,15 @@ export class LocalStudyRepository implements StudyRepository {
     writeList(STUDY_STORAGE_KEYS.STATS, stats);
   }
 
-  async listStats(userId: string, quizId?: string): Promise<QuestionStat[]> {
+  async listStats(userId: string, quizId: string): Promise<QuestionStat[]> {
     return readList<StoredQuestionStat>(STUDY_STORAGE_KEYS.STATS)
-      .filter((s) => s.userId === userId && (quizId === undefined || s.quizId === quizId))
+      .filter((s) => s.userId === userId && s.quizId === quizId)
       .map(toPublicStat);
+  }
+
+  async listWeakSummaries(userId: string): Promise<QuizWeakSummary[]> {
+    const stats = readList<StoredQuestionStat>(STUDY_STORAGE_KEYS.STATS).filter((s) => s.userId === userId);
+    return summarizeWeakQuestionsByQuiz(stats);
   }
 
   async getSession(userId: string, quizId: string): Promise<QuizSession | null> {
