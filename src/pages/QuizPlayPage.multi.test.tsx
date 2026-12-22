@@ -203,6 +203,36 @@ describe('Bolt 19: QuizPlayPage with multiple correct answers', () => {
     expect(screen.getByText('0 / 2 選択中')).toBeInTheDocument();
   });
 
+  it('offers a wrongly answered question for review and drops it once it is answered correctly', async () => {
+    const { ue, open, stats } = await setup();
+    const first = await open();
+    await ue.click(button('スタート'));
+    await ue.click(button('二'));
+    await ue.click(button('三'));
+    await ue.click(button('回答する'));
+    await waitFor(async () => expect(await stats()).toHaveLength(1));
+    first.unmount();
+
+    const second = await open();
+    await ue.click(screen.getByRole('radio', { name: /直近で間違えた問題/ }));
+    await ue.click(button('スタート'));
+    expect(screen.getByText('1 / 1')).toBeInTheDocument();
+    expect(screen.getByText('偶数はどれですか？')).toBeInTheDocument();
+    await ue.click(button('二'));
+    await ue.click(button('四'));
+    await ue.click(button('回答する'));
+    await waitFor(async () => {
+      expect(await stats()).toEqual([
+        expect.objectContaining({ attemptsCount: 2, correctCount: 1, lastIsCorrect: true }),
+      ]);
+    });
+    second.unmount();
+
+    await open();
+    expect(screen.getByRole('radio', { name: /直近で間違えた問題/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /正答率60%以下の問題/ })).toBeEnabled();
+  });
+
   it('records a skip as wrong, discards the picks, and reveals all correct choices', async () => {
     const { ue, open, stats, session } = await setup();
     await open();

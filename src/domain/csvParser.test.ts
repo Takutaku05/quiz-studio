@@ -171,6 +171,18 @@ describe('Bolt 19: multiple correct answers in CSV', () => {
     expect(result.errors[0].message).toContain('ダブルクォート');
   });
 
+  it('detects unquoted answers even when answer is the last column', () => {
+    const header = 'question,choice1,choice2,choice3,choice4,explanation,answer';
+    const shifted = parseAndValidateCsv([header, 'Q1,A,B,C,D,解説,1,3'].join('\n'));
+    expect(shifted.ok).toBe(false);
+    expect(shifted.errors.map((e) => [e.row, e.field])).toEqual([[2, 'answer']]);
+    expect(shifted.errors[0].message).toContain('ダブルクォート');
+
+    const valid = parseAndValidateCsv([header, 'Q1,A,B,C,D,解説,1,', 'Q2,A,B,C,D,解説,"1,3"'].join('\n'));
+    expect(valid.errors).toEqual([]);
+    expect(valid.questions.map((q) => q.correctAnswers)).toEqual([[1], [1, 3]]);
+  });
+
   it('keeps accepting rows whose extra columns have nothing to do with the answer', () => {
     const result = parseAndValidateCsv(
       [HEADER, 'Q1,A,B,C,D,1,解説,', 'Q2,A,B,C,D,2,カンマ,入りの解説', 'Q3,A,B,C,D,2,3'].join('\n'),

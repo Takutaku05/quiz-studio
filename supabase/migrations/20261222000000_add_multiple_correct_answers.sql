@@ -16,10 +16,12 @@ update public.questions set correct_answers = array[answer];
 alter table public.questions
   alter column correct_answers set not null,
   -- 1 to 4, strictly ascending (hence no duplicates), and in step with answer.
+  -- array_lower: the comparisons below rely on subscripts starting at 1.
   -- "is true" also rejects the cases where a comparison yields null.
   add constraint questions_correct_answers_check check (
     (
       cardinality(correct_answers) between 1 and 4
+      and array_lower(correct_answers, 1) = 1
       and correct_answers <@ array[1, 2, 3, 4]::smallint[]
       and correct_answers[1] = answer
       and coalesce(correct_answers[1] < correct_answers[2], true)

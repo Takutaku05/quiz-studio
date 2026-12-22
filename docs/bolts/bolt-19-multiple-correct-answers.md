@@ -8,7 +8,7 @@ Issue #48 に基づき、1問に2つ以上の正解を設定し、解答時に�
 ## Design Notes
 - **ドメインモデル**: `ParsedQuestion.answer: AnswerNumber` を `correctAnswers: AnswerNumber[]`（昇順・重複なし・1件以上）に置き換える。CSV / Excel / JSON の列名は `answer` のまま。`QuizSession.answers` は `Record<string, AnswerNumber[]>` にする。
 - **取り込み (`src/domain/csvParser.ts`)**: `parseAnswerNumbers(raw)` が `1` / `1,3` / `3, 1` を昇順の配列にし、形式の誤り・番号の重複を区別して返す。JSON の配列は `1,3` の文字列にそろえてから、CSV / Excel と同じ `validateQuestionRows` で検証する。
-  - CSV で `1,3` を囲み忘れると列がずれ、`answer=1`・`explanation=3` として取り込めてしまう。`answer` と次の列がどちらも `1〜4` の1文字で、ヘッダーより列が多い行はエラーにする。
+  - CSV で `1,3` を囲み忘れると列がずれ、`answer=1`・`explanation=3` として取り込めてしまう。`answer` と次の列がどちらも `1〜4` の1文字で、ヘッダーより列が多い行はエラーにする（`answer` が最後の列なら、余ったセルを見る）。解説のセルごと省かれて列が余らない行や、ヘッダーに余分な列がある場合は、正しい行と区別できないため検出しない。
 - **採点 (`src/domain/quizEngine.ts`)**: `isCorrectSelection(selected, correctAnswers)` が集合の完全一致で判定する。画面・リザルト・「間違えた問題だけ解く」はすべてこの関数を使う。リザルトの項目は `selectedTexts` / `correctTexts`（配列、表示順）を持ち、`selectedTexts` が空ならスキップとする。
 - **解答画面 (`src/pages/QuizPlayPage.tsx`)**: 確定前の選択を `draftSelection`、確定済みの解答を `answers` に分ける。記録・途中保存は `confirmAnswer` の1か所に集める。
   - 正解1つ × 一問一答: 押した瞬間に確定（従来どおり）。

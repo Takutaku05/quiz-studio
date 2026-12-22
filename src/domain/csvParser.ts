@@ -215,8 +215,10 @@ export function validateQuestionRows(
 function hasUnquotedAnswers(headers: string[], row: PapaCsvRow): boolean {
   if (!row.__parsed_extra) return false;
   const nextHeader = headers[headers.indexOf('answer') + 1];
+  // answer が最後の列なら、ずれた番号はヘッダーの無い余りのセルに入る。
+  const nextCell = nextHeader === undefined ? row.__parsed_extra[0] : row[nextHeader];
   const isAnswerNumber = (value: string | undefined) => /^[1-4]$/.test((value ?? '').trim());
-  return isAnswerNumber(row.answer) && nextHeader !== undefined && isAnswerNumber(row[nextHeader]);
+  return isAnswerNumber(row.answer) && isAnswerNumber(nextCell);
 }
 
 export function parseAndValidateCsv(csvText: string): CsvParseResult {
