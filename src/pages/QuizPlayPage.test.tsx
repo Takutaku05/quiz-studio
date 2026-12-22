@@ -22,7 +22,7 @@ async function setupQuizPlay() {
         choice2: 'いいえ',
         choice3: null,
         choice4: null,
-        answer: 1,
+        correctAnswers: [1],
         explanation: '「はい」が正解です。',
       },
       {
@@ -31,7 +31,7 @@ async function setupQuizPlay() {
         choice2: 'バナナ',
         choice3: 'ミカン',
         choice4: null,
-        answer: 3,
+        correctAnswers: [3],
         explanation: '「ミカン」が正解です。',
       },
     ],

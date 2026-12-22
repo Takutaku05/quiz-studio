@@ -1,3 +1,4 @@
+import { normalizeSessionAnswers } from '../domain/quizSession';
 import { summarizeWeakQuestionsByQuiz } from '../domain/studyFilters';
 import type { QuestionStat, QuizSession, QuizWeakSummary, SaveQuizSessionInput } from '../domain/types';
 import type { RecordAnswerInput, StudyRepository } from './types';
@@ -35,7 +36,7 @@ function toPublicStat({ userId: _userId, ...stat }: StoredQuestionStat): Questio
 }
 
 function toPublicSession({ userId: _userId, ...session }: StoredQuizSession): QuizSession {
-  return session;
+  return { ...session, answers: normalizeSessionAnswers(session.answers) };
 }
 
 /** 問題集の削除に合わせて、その問題集の成績と中断セッションを消す（DB の on delete cascade 相当）。 */

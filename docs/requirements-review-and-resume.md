@@ -1,6 +1,8 @@
 # 要件定義書：学習履歴・苦手復習 & 途中再開機能
 
-> 最終更新: 2026-12-21（Issue #46 を反映：ダッシュボードの苦手問題数を DB 側で問題集ごとに集計して取得する。§3.4・§4.3）
+> 最終更新: 2026-12-22（Issue #48 を反映：正解が複数ある問題の記録タイミングと、途中データ `answers` の形式。§3.1・§3.3・§4.2）
+>
+> 2026-12-21（Issue #46 を反映：ダッシュボードの苦手問題数を DB 側で問題集ごとに集計して取得する。§3.4・§4.3）
 >
 > 2026-11-18（レビューでの決定事項を反映：正答率は全回答の累積、中断セッションは確認なしで上書き、ダッシュボードの全体正答率は表示しない、RLSでの所有者チェック、保存失敗時の扱い、スコープ外の明記）
 
@@ -60,6 +62,9 @@ sequenceDiagram
     2. `quiz_sessions`：現在の `answers` マップおよび次に進むべきインデックス（`current_index`）を更新。
 - **テストモード (`test`)**：
   - 画面上は従来通り全問終了後まで正誤・解説を隠すが、ユーザーが選択肢を選んで **「次へ（または結果を見る）」を押したタイミング** で1問ごとに裏で `question_stats` と `quiz_sessions` を即時保存する。
+- **正解が複数ある問題（Issue #48）**：
+  - 選択肢を押しただけでは保存せず、解答を確定したとき（一問一答は「回答する」、テストは「次へ / 結果を見る」）に1回だけ保存する。
+  - 選んだ番号が正解とすべて一致したときだけ正解として加算する（部分点はなし）。苦手復習・「間違えた問題だけ解く」もこの正誤に従う。
 - **完走時の処理**：
   - 最終問題まで回答しリザルト画面（`phase === 'result'`）に遷移した時点で、その問題集の進行中セッション（`quiz_sessions`）を削除する。
   - そのため、リザルト画面の「もう一度解く」「間違えた問題だけ解く」から始めても、上書きされる中断セッションは存在しない。
@@ -89,6 +94,9 @@ sequenceDiagram
   - 下部の通常設定から「スタート」を押した場合は、古い中断セッションを破棄して新しいセッションで1問目から開始する。**破棄の確認ダイアログは出さない**（中断カードが見えている状態でスタートを押すこと自体を意思表示とみなす）。
 - **シャッフル状態の完全復元**：
   - セッション開始時に確定した `PreparedQuestion[]` の問題ID順序と、各問題の選択肢番号（`originalNumber`）の並び順をセッションに保存することで、シャッフルONでも中断前と全く同じ問題順・選択肢順・採点結果で再開できる。
+- **解答の復元**：
+  - 確定済みの解答は、選んだ番号の配列（例：`[1, 3]`）で保存・復元する。確定前の選択は保存しない（再開時はその問題を選び直す）。
+  - Issue #48 より前に保存された、数値1つの解答（例：`2`）は `[2]` として読み込み、そのまま再開できる。
 
 ### 3.4 ダッシュボード・設定画面でのステータス表示
 - **ダッシュボード（問題集カード） & クイズ設定画面**：
@@ -158,7 +166,7 @@ create table public.quiz_sessions (
   shuffle_choices boolean not null default false,
   question_ids jsonb not null,       -- string[] (出題順のquestionId配列)
   choices_order jsonb not null,      -- Record<questionId, AnswerNumber[]>
-  answers jsonb not null default '{}'::jsonb, -- Record<questionId, AnswerNumber>
+  answers jsonb not null default '{}'::jsonb, -- Record<questionId, AnswerNumber[]>（旧形式の AnswerNumber も読み込める）
   current_index integer not null default 0 check (current_index >= 0),
   updated_at timestamptz not null default now(),
   primary key (user_id, quiz_id)

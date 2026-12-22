@@ -159,7 +159,13 @@ function toRawTextValue(
   return undefined;
 }
 
+/** 配列 `[1, 3]` は CSV と同じ `1,3` の表記にそろえ、以降は共通の検証に任せる。 */
 function toRawAnswerValue(value: unknown): string | undefined {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (Array.isArray(item) ? 'invalid' : (toRawAnswerValue(item) ?? 'invalid')))
+      .join(',');
+  }
   if (value === null || value === undefined) {
     return undefined;
   }

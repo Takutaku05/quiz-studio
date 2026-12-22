@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { waitFor } from '@testing-library/react';
-import { readFileAsArrayBuffer } from './csvParser';
+import { readFileAsArrayBuffer, REQUIRED_CSV_HEADERS } from './csvParser';
+import { CSV_TEMPLATE_SAMPLE_ROWS } from './csvTemplate';
 import { parseQuizUploadFile, parseXlsxBuffer, XLSX_MIME_TYPE } from './xlsxParser';
 import {
+  buildQuizSheetData,
   buildXlsxTemplateBlob,
   downloadXlsxTemplate,
+  XLSX_BLANK_INPUT_ROWS,
   XLSX_GUIDE_SHEET_NAME,
   XLSX_QUIZ_SHEET_NAME,
   XLSX_TEMPLATE_FILENAME,
@@ -35,7 +38,7 @@ describe('xlsxTemplate', () => {
         choice2: '大阪',
         choice3: '名古屋',
         choice4: '福岡',
-        answer: 1,
+        correctAnswers: [1],
         explanation: '日本の首都は東京です。（4択の例）',
       },
       {
@@ -44,7 +47,7 @@ describe('xlsxTemplate', () => {
         choice2: 'いいえ',
         choice3: null,
         choice4: null,
-        answer: 1,
+        correctAnswers: [1],
         explanation: 'choice3・choice4を空欄にすると2択問題になります。',
       },
       {
@@ -53,8 +56,17 @@ describe('xlsxTemplate', () => {
         choice2: '選択肢B',
         choice3: '選択肢C',
         choice4: null,
-        answer: 2,
+        correctAnswers: [2],
         explanation: null,
+      },
+      {
+        question: '次のうち、偶数をすべて選んでください。',
+        choice1: '2',
+        choice2: '3',
+        choice3: '4',
+        choice4: '5',
+        correctAnswers: [1, 3],
+        explanation: '正解が複数ある場合は、answerに 1,3 のようにカンマ区切りで書きます。',
       },
     ]);
 
@@ -64,7 +76,21 @@ describe('xlsxTemplate', () => {
     const uploadParsed = await parseQuizUploadFile(file);
     expect(uploadParsed.ok).toBe(true);
     expect(uploadParsed.sourceType).toBe('xlsx');
-    expect(uploadParsed.questions).toHaveLength(3);
+    expect(uploadParsed.questions).toHaveLength(4);
+  });
+
+  it('formats the answer column as text, including the blank rows to fill in, so "1,3" is never turned into a number', () => {
+    const [header, ...rows] = buildQuizSheetData();
+    const answerIndex = REQUIRED_CSV_HEADERS.indexOf('answer');
+
+    expect(header).toHaveLength(REQUIRED_CSV_HEADERS.length);
+    expect(rows).toHaveLength(CSV_TEMPLATE_SAMPLE_ROWS.length + XLSX_BLANK_INPUT_ROWS);
+    for (const row of rows) {
+      expect(row[answerIndex]).toMatchObject({ format: '@' });
+    }
+    expect(rows.slice(0, CSV_TEMPLATE_SAMPLE_ROWS.length).map((row) => row[answerIndex])).toEqual(
+      CSV_TEMPLATE_SAMPLE_ROWS.map((sample) => expect.objectContaining({ value: sample.answer, type: String })),
+    );
   });
 
   it('downloads the .xlsx template with expected filename and MIME type', async () => {

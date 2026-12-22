@@ -9,6 +9,18 @@ import {
 export const XLSX_TEMPLATE_FILENAME = 'quiz_template.xlsx';
 export const XLSX_QUIZ_SHEET_NAME = '問題データ';
 export const XLSX_GUIDE_SHEET_NAME = '書き方ガイド';
+/** サンプル行の下に、answer 列だけ文字列書式にして用意しておく入力用の空行の数。 */
+export const XLSX_BLANK_INPUT_ROWS = 200;
+
+/** 「1,3」が数値（13 や 1.3）へ自動変換されないように、文字列書式にする。 */
+const ANSWER_CELL_STYLE = {
+  type: String,
+  format: '@',
+  align: 'center',
+  alignVertical: 'top',
+  borderColor: '#E2E8F0',
+  borderStyle: 'thin',
+} as const;
 
 function headerCell(value: string): Cell {
   return {
@@ -23,19 +35,13 @@ function headerCell(value: string): Cell {
   };
 }
 
-function buildQuizSheetData(): SheetData {
+export function buildQuizSheetData(): SheetData {
   const headerRow: Row = REQUIRED_CSV_HEADERS.map((header) => headerCell(header));
 
   const sampleRows: Row[] = CSV_TEMPLATE_SAMPLE_ROWS.map((row) =>
     REQUIRED_CSV_HEADERS.map((col): Cell => {
       if (col === 'answer') {
-        return {
-          value: Number(row.answer),
-          align: 'center',
-          alignVertical: 'top',
-          borderColor: '#E2E8F0',
-          borderStyle: 'thin',
-        };
+        return { ...ANSWER_CELL_STYLE, value: row.answer };
       }
       const rawValue = row[col];
       return {
@@ -48,7 +54,11 @@ function buildQuizSheetData(): SheetData {
     }),
   );
 
-  return [headerRow, ...sampleRows];
+  const blankRows: Row[] = Array.from({ length: XLSX_BLANK_INPUT_ROWS }, () =>
+    REQUIRED_CSV_HEADERS.map((col): Cell => (col === 'answer' ? { ...ANSWER_CELL_STYLE } : null)),
+  );
+
+  return [headerRow, ...sampleRows, ...blankRows];
 }
 
 function buildGuideSheetData(): SheetData {
@@ -101,6 +111,11 @@ function buildGuideSheetData(): SheetData {
       '選択肢の数',
       null,
       '2択・3択の問題にする場合は choice3 や choice4 を空欄にしてください。',
+    ],
+    [
+      '正解が複数ある問題',
+      null,
+      'answer に 1,3 のように半角カンマ区切りで書きます。13 などの数値に変わってしまう場合は、セルの表示形式を「文字列」にしてから入力してください。',
     ],
     [
       'スプレッドシート利用',

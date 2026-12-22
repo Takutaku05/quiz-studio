@@ -44,7 +44,7 @@ describe('Bolt 04: CsvUploadModal', () => {
           choice2: '大阪',
           choice3: null,
           choice4: null,
-          answer: 1,
+          correctAnswers: [1],
           explanation: '東京です',
         },
       ]);
@@ -119,7 +119,7 @@ describe('Bolt 04: CsvUploadModal', () => {
           choice2: 'Y',
           choice3: 'Z',
           choice4: null,
-          answer: 3,
+          correctAnswers: [3],
           explanation: null,
         },
         {
@@ -128,7 +128,7 @@ describe('Bolt 04: CsvUploadModal', () => {
           choice2: 'Q',
           choice3: null,
           choice4: null,
-          answer: 2,
+          correctAnswers: [2],
           explanation: '解説2',
         },
       ]);
@@ -281,7 +281,7 @@ describe('Bolt 14: CsvUploadModal text paste, .json upload, and ChatGPT prompt c
           choice2: 'リレーショナルDB',
           choice3: null,
           choice4: null,
-          answer: 1,
+          correctAnswers: [1],
           explanation: 'Simple Storage Service の略です。',
         },
         {
@@ -290,7 +290,7 @@ describe('Bolt 14: CsvUploadModal text paste, .json upload, and ChatGPT prompt c
           choice2: 'DNS',
           choice3: 'CDN',
           choice4: null,
-          answer: 1,
+          correctAnswers: [1],
           explanation: null,
         },
       ]);

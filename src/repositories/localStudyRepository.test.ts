@@ -12,7 +12,7 @@ function sessionInput(overrides: Partial<SaveQuizSessionInput> = {}): SaveQuizSe
     shuffleChoices: false,
     questionIds: ['q2', 'q1'],
     choicesOrder: { q1: [1, 2], q2: [2, 1, 3] },
-    answers: { q2: 3 },
+    answers: { q2: [3] },
     currentIndex: 1,
     ...overrides,
   };
@@ -97,7 +97,7 @@ describe('Bolt 10: LocalStudyRepository', () => {
     const quiz = await quizRepo.create('u1', {
       title: '削除テスト',
       questions: [
-        { question: 'Q', choice1: 'A', choice2: 'B', choice3: null, choice4: null, answer: 1, explanation: null },
+        { question: 'Q', choice1: 'A', choice2: 'B', choice3: null, choice4: null, correctAnswers: [1], explanation: null },
       ],
     });
     const questionId = quiz.questions[0].id;
@@ -110,5 +110,16 @@ describe('Bolt 10: LocalStudyRepository', () => {
     expect(await studyRepo.listStats('u1', quiz.id)).toEqual([]);
     expect(await studyRepo.getSession('u1', quiz.id)).toBeNull();
     expect(await studyRepo.listStats('u1', 'other-quiz')).toHaveLength(1);
+  });
+
+  it('restores multiple picks and reads answers saved as a single number before Issue #48', async () => {
+    const repo = new LocalStudyRepository();
+    await repo.saveSession('u1', sessionInput({ answers: { q1: [1, 2], q2: [3] } }));
+    expect((await repo.getSession('u1', 'quiz-1'))?.answers).toEqual({ q1: [1, 2], q2: [3] });
+
+    const legacy = { ...sessionInput(), userId: 'u1', answers: { q2: 3 }, updatedAt: '2026-12-01T00:00:00Z' };
+    localStorage.setItem('csv_quiz_studio_quiz_sessions', JSON.stringify([legacy]));
+    expect((await repo.getSession('u1', 'quiz-1'))?.answers).toEqual({ q2: [3] });
+    expect((await repo.listSessions('u1'))[0].answers).toEqual({ q2: [3] });
   });
 });

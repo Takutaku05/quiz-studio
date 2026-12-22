@@ -187,7 +187,7 @@ describe('Bolt 15: AiQuizCreationModal 2-step flow', () => {
           choice2: ';',
           choice3: null,
           choice4: null,
-          answer: 1,
+          correctAnswers: [1],
           explanation: 'コロンを使います。',
         },
       ]);

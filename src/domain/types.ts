@@ -6,7 +6,8 @@ export interface ParsedQuestion {
   choice2: string;
   choice3: string | null;
   choice4: string | null;
-  answer: AnswerNumber;
+  /** 正解の選択肢番号（昇順・重複なし・1件以上）。2件以上なら複数選択問題 */
+  correctAnswers: AnswerNumber[];
   explanation: string | null;
 }
 
@@ -105,7 +106,8 @@ export interface QuizSession {
   questionIds: string[];
   /** 問題IDごとの表示順の選択肢番号（originalNumber） */
   choicesOrder: Record<string, AnswerNumber[]>;
-  answers: Record<string, AnswerNumber>;
+  /** 問題IDごとの、確定した解答（選んだ選択肢番号）。スキップした問題は含まない */
+  answers: Record<string, AnswerNumber[]>;
   /** 次に出題する位置（= 回答済みの問題数） */
   currentIndex: number;
   updatedAt: string;

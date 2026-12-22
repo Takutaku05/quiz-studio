@@ -69,7 +69,7 @@ describe('ShareImportPage', () => {
           choice2: '2',
           choice3: null,
           choice4: null,
-          answer: 1,
+          correctAnswers: [1],
           explanation: null,
         },
       ],
@@ -125,7 +125,7 @@ describe('ShareImportPage', () => {
     const quiz = await quizRepo.create(owner.id, {
       title: '再通知クイズ',
       questions: [
-        { question: 'Q1', choice1: 'A', choice2: 'B', choice3: null, choice4: null, answer: 1, explanation: null },
+        { question: 'Q1', choice1: 'A', choice2: 'B', choice3: null, choice4: null, correctAnswers: [1], explanation: null },
       ],
     });
     const share = await quizRepo.enableShare(quiz.id, owner.id);

@@ -197,7 +197,7 @@ describe('Bolt 04 & 06: LoginPage', () => {
           choice2: 'B',
           choice3: null,
           choice4: null,
-          answer: 1,
+          correctAnswers: [1],
           explanation: null,
         },
       ],

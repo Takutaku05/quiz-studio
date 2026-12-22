@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AppProvider } from '../context/AppContext';
-import type { User } from '../domain/types';
+import type { ParsedQuestion, User } from '../domain/types';
 import * as csvTemplate from '../domain/csvTemplate';
 import { XLSX_MIME_TYPE } from '../domain/xlsxParser';
 import * as xlsxTemplate from '../domain/xlsxTemplate';
@@ -27,7 +27,7 @@ describe('Bolt 04: DashboardPage', () => {
           choice2: '3',
           choice3: null,
           choice4: null,
-          answer: 1,
+          correctAnswers: [1],
           explanation: null,
         },
       ],
@@ -97,14 +97,14 @@ describe('Bolt 04: DashboardPage', () => {
     await user.upload(screen.getByLabelText('ファイルを選択'), xlsxFile);
 
     await waitFor(() => {
-      expect(screen.getByText(/3問の問題を読み込みました/)).toBeInTheDocument();
+      expect(screen.getByText(/4問の問題を読み込みました/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: '保存' })).toBeEnabled();
     });
 
     await user.click(screen.getByRole('button', { name: '保存' }));
 
     expect(await screen.findByText('スプレッドシート問題集')).toBeInTheDocument();
-    expect(screen.getByText('3問')).toBeInTheDocument();
+    expect(screen.getByText('4問')).toBeInTheDocument();
   });
 
   it('opens PasskeySettingsModal from the dashboard header button', async () => {
@@ -224,7 +224,7 @@ describe('Bolt 04: DashboardPage', () => {
           choice2: '3',
           choice3: null,
           choice4: null,
-          answer: 1,
+          correctAnswers: [1],
           explanation: null,
         },
       ],
@@ -278,9 +278,9 @@ describe('Bolt 13: DashboardPage study status', () => {
     const quizRepo = new LocalQuizRepository();
     const studyRepo = new LocalStudyRepository();
     const currentUser = await authRepo.signUp('learner@example.com', 'password123');
-    const questions = [
-      { question: 'Q1', choice1: 'A', choice2: 'B', choice3: null, choice4: null, answer: 1 as const, explanation: null },
-      { question: 'Q2', choice1: 'A', choice2: 'B', choice3: null, choice4: null, answer: 2 as const, explanation: null },
+    const questions: ParsedQuestion[] = [
+      { question: 'Q1', choice1: 'A', choice2: 'B', choice3: null, choice4: null, correctAnswers: [1], explanation: null },
+      { question: 'Q2', choice1: 'A', choice2: 'B', choice3: null, choice4: null, correctAnswers: [2], explanation: null },
     ];
     const studied = await quizRepo.create(currentUser.id, { title: '学習中の問題集', questions });
     await quizRepo.create(currentUser.id, { title: '未着手の問題集', questions });
@@ -294,7 +294,7 @@ describe('Bolt 13: DashboardPage study status', () => {
       shuffleChoices: false,
       questionIds: [q1.id, q2.id],
       choicesOrder: { [q1.id]: [1, 2], [q2.id]: [1, 2] },
-      answers: { [q1.id]: 2 },
+      answers: { [q1.id]: [2] },
       currentIndex: 1,
     });
 
@@ -320,9 +320,9 @@ describe('Bolt 13: DashboardPage study status', () => {
     const quizRepo = new LocalQuizRepository();
     const studyRepo = new LocalStudyRepository();
     const currentUser = await authRepo.signUp('partial@example.com', 'password123');
-    const questions = [
-      { question: 'Q1', choice1: 'A', choice2: 'B', choice3: null, choice4: null, answer: 1 as const, explanation: null },
-      { question: 'Q2', choice1: 'A', choice2: 'B', choice3: null, choice4: null, answer: 2 as const, explanation: null },
+    const questions: ParsedQuestion[] = [
+      { question: 'Q1', choice1: 'A', choice2: 'B', choice3: null, choice4: null, correctAnswers: [1], explanation: null },
+      { question: 'Q2', choice1: 'A', choice2: 'B', choice3: null, choice4: null, correctAnswers: [2], explanation: null },
     ];
     const quiz = await quizRepo.create(currentUser.id, { title: '部分取得の問題集', questions });
     const [q1, q2] = quiz.questions;
@@ -335,7 +335,7 @@ describe('Bolt 13: DashboardPage study status', () => {
       shuffleChoices: false,
       questionIds: [q1.id, q2.id],
       choicesOrder: { [q1.id]: [1, 2], [q2.id]: [1, 2] },
-      answers: { [q1.id]: 2 },
+      answers: { [q1.id]: [2] },
       currentIndex: 1,
     });
 
@@ -420,7 +420,7 @@ describe('Bolt 13: DashboardPage study status', () => {
           choice2: 'B',
           choice3: null,
           choice4: null,
-          answer: 1,
+          correctAnswers: [1],
           explanation: null,
         },
       ],
@@ -605,7 +605,7 @@ describe('Bolt 15: DashboardPage AI 2-step quiz creation flow', () => {
           choice2: '3',
           choice3: null,
           choice4: null,
-          answer: 1,
+          correctAnswers: [1],
           explanation: null,
         },
       ],

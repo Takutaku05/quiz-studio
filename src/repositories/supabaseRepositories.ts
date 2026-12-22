@@ -22,7 +22,7 @@ interface QuestionRow {
   choice2: string;
   choice3: string | null;
   choice4: string | null;
-  answer: number;
+  correct_answers: number[];
   explanation: string | null;
 }
 
@@ -77,7 +77,7 @@ function toQuizSummary(row: QuizSummaryRow): QuizSummary {
 }
 
 const QUIZ_SELECT =
-  'id, user_id, title, created_at, questions(id, quiz_id, order_index, question, choice1, choice2, choice3, choice4, answer, explanation)';
+  'id, user_id, title, created_at, questions(id, quiz_id, order_index, question, choice1, choice2, choice3, choice4, correct_answers, explanation)';
 
 function toUser(u: SupabaseUser): User {
   return { id: u.id, email: u.email ?? '', createdAt: u.created_at };
@@ -107,7 +107,7 @@ function toQuestion(row: QuestionRow): Question {
     choice2: row.choice2,
     choice3: row.choice3,
     choice4: row.choice4,
-    answer: row.answer as AnswerNumber,
+    correctAnswers: row.correct_answers as AnswerNumber[],
     explanation: row.explanation,
   };
 }

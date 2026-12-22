@@ -11,6 +11,7 @@ CSV / Excel / JSON や生成AI（ChatGPT）の出力テキストから問題集�
   - **ファイルアップロード**: `.csv`（UTF-8 / Shift-JIS 自動判別）、`.xlsx`（複数シート選択対応）、`.json` に対応（ドラッグ＆ドロップ可）
   - **テンプレート配布**: 書き方ガイド付き `.xlsx` / `.csv` テンプレートのダウンロードとサンプル CSV コピー
   - **2択〜4択・解説対応**: `choice3` / `choice4` / `explanation` は任意のため、◯✕問題・3択・4択を混在可能
+  - **複数正解の問題に対応**: `answer` に `1,3`（CSV では `"1,3"`、JSON では `[1, 3]`）と書くと「2つ選んでください」形式の問題になり、すべて一致したときだけ正解
 - **学習・復習機能**
   - **一問一答モード / テストモード**: 即時正誤＆解説表示（スキップ・次へ自動スクロール対応）と、全問解答後の一括採点・振り返り
   - **シャッフル**: 問題順・選択肢順の個別 ON/OFF（Fisher-Yates）
@@ -101,6 +102,8 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
    - `question_stats` / `quiz_sessions` テーブル、所有者のみの RLS、`record_question_answer` RPC
 4. `supabase/migrations/20261221000000_add_list_quiz_weak_summaries.sql`
    - ダッシュボード用に問題集ごとの回答済み問題数・苦手（正答率60%以下）問題数を集計する `list_quiz_weak_summaries` RPC
+5. `supabase/migrations/20261222000000_add_multiple_correct_answers.sql`
+   - `questions.correct_answers`（複数の正解番号）の追加と既存データの移行、`create_quiz_with_questions` / `import_shared_quiz` の対応。**新しい画面をデプロイする前に適用してください**（旧バージョンの画面は適用後もそのまま動きます）
 
 ### 2. Google OAuth ログイン設定（任意）
 

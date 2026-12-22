@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { normalizeSessionAnswers } from '../domain/quizSession';
 import type {
   AnswerNumber,
   QuestionStat,
@@ -33,7 +34,8 @@ interface QuizSessionRow {
   shuffle_choices: boolean;
   question_ids: string[];
   choices_order: Record<string, AnswerNumber[]>;
-  answers: Record<string, AnswerNumber>;
+  /** 番号の配列。Issue #48 より前の行は番号1つ */
+  answers: Record<string, AnswerNumber[] | AnswerNumber> | null;
   current_index: number;
   updated_at: string;
 }
@@ -66,7 +68,7 @@ function toQuizSession(row: QuizSessionRow): QuizSession {
     shuffleChoices: row.shuffle_choices,
     questionIds: row.question_ids,
     choicesOrder: row.choices_order,
-    answers: row.answers ?? {},
+    answers: normalizeSessionAnswers(row.answers),
     currentIndex: row.current_index,
     updatedAt: row.updated_at,
   };

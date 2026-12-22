@@ -7,11 +7,11 @@
 
 ### 2.1 シャッフルおよび出題ロジック（3.2 補完）
 要件定義書 3.2 ①の続きを以下の通り確定する：
-1. `choice1` 〜 `choice4` を走査し、各選択肢を `{ originalNumber: 1|2|3|4, text: string, isCorrect: originalNumber === answer }` に変換する。
+1. `choice1` 〜 `choice4` を走査し、各選択肢を `{ originalNumber: 1|2|3|4, text: string, isCorrect: correctAnswers.includes(originalNumber) }` に変換する。
 2. テキストが空（`null` / `undefined` / 空白のみ）の選択肢（主に `choice3`, `choice4`）を除外する。
 3. `shuffleChoices === true` の場合、残った選択肢配列を Fisher-Yates アルゴリズムでシャッフルする。
 4. `shuffleQuestions === true` の場合、出題対象の問題配列を Fisher-Yates アルゴリズムでシャッフルする。
-5. 正誤判定は選択された選択肢の `isCorrect`（または `originalNumber === question.answer`）で行うため、選択肢シャッフル後も判定がズレない。
+5. 正誤判定は、選んだ番号（`originalNumber`）の集合が `question.correctAnswers` と完全に一致するかで行うため、選択肢シャッフル後も判定がズレない（部分点なし。Bolt 19）。
 
 ### 2.2 認証・データ永続化（初期フェーズ：LocalStorage実装）
 Supabase（Auth + PostgreSQL + RLS）実装と `localStorage` 実装をリポジトリインターフェースで抽象化する。Supabase の接続情報が設定されていればSupabase版、未設定時とテスト実行時は `localStorage` 版を使う（Supabase版は実装済み）。
@@ -19,7 +19,7 @@ Supabase（Auth + PostgreSQL + RLS）実装と `localStorage` 実装をリポジ
 #### ドメインモデル（Supabase テーブル想定と1対1対応）
 - **User**: `{ id: string, email: string, createdAt: string }`
 - **Quiz**: `{ id: string, userId: string, title: string, createdAt: string, questions: Question[] }`
-- **Question**: `{ id: string, quizId: string, orderIndex: number, question: string, choice1: string, choice2: string, choice3: string | null, choice4: string | null, answer: 1 | 2 | 3 | 4, explanation: string | null }`
+- **Question**: `{ id: string, quizId: string, orderIndex: number, question: string, choice1: string, choice2: string, choice3: string | null, choice4: string | null, correctAnswers: (1 | 2 | 3 | 4)[], explanation: string | null }`（`correctAnswers` は昇順・重複なし・1件以上。Bolt 19）
 - **QuizSummary**: `{ id: string, userId: string, title: string, createdAt: string, questionCount: number }`（ダッシュボード一覧用。問題本文を含まない。Bolt 18）
 - **QuizWeakSummary**: `{ quizId: string, answeredCount: number, weakCount: number }`（問題集ごとの回答済み問題数・苦手問題数。Bolt 18）
 - **QuizShare**: `{ id: string, quizId: string, token: string, isActive: boolean, createdAt: string, updatedAt: string }`（Bolt 09）
@@ -51,3 +51,4 @@ Supabase（Auth + PostgreSQL + RLS）実装と `localStorage` 実装をリポジ
 | Bolt 16 | PWA 化（ホーム画面に追加） | Static Assets / Infra | Web App Manifest、`index.html` の iOS 用メタタグ、キャッシュなし Service Worker と本番のみの登録処理 |
 | Bolt 17 | 「ホーム画面に追加」の案内 | Presentation | スマホ・iPad のダッシュボードに案内バナー。Android は `beforeinstallprompt` のボタン、iOS は手順表示、30 日間の非表示 |
 | Bolt 18 | ダッシュボードの軽量化（一覧・苦手問題数） | DB / Repository / UI (Dashboard) | 問題数のみの一覧取得、`list_quiz_weak_summaries` による問題集ごとの苦手数集計、1,000行上限で切り捨てられないこと |
+| Bolt 19 | 複数正解の問題（複数選択） | Domain / DB / Repository / UI | `answer` のカンマ区切り・配列の検証、完全一致の採点、「◯つ選んでください」と確定操作、`correct_answers` 列、旧形式データの読み込み |

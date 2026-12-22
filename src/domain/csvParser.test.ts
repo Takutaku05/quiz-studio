@@ -45,7 +45,7 @@ describe('Bolt 01: csvParser', () => {
         choice2: '大阪',
         choice3: '名古屋',
         choice4: '福岡',
-        answer: 1,
+        correctAnswers: [1],
         explanation: '東京は日本の首都です。',
       });
       expect(result.questions[1]).toEqual({
@@ -54,7 +54,7 @@ describe('Bolt 01: csvParser', () => {
         choice2: 'いいえ',
         choice3: null,
         choice4: null,
-        answer: 1,
+        correctAnswers: [1],
         explanation: null,
       });
       expect(result.questions[2]).toEqual({
@@ -63,7 +63,7 @@ describe('Bolt 01: csvParser', () => {
         choice2: 'B',
         choice3: 'C',
         choice4: null,
-        answer: 3,
+        correctAnswers: [3],
         explanation: 'Cが正解, です',
       });
     });
@@ -117,5 +117,77 @@ describe('Bolt 01: csvParser', () => {
       const row9Error = result.errors.find((e) => e.row === 9);
       expect(row9Error?.message).toContain('選択肢3');
     });
+  });
+});
+
+describe('Bolt 19: multiple correct answers in CSV', () => {
+  const HEADER = 'question,choice1,choice2,choice3,choice4,answer,explanation';
+
+  it('reads comma-separated answers in any order, ignoring spaces, and stores them ascending', () => {
+    const result = parseAndValidateCsv(
+      [HEADER, 'Q1,A,B,C,D,"1,3",解説', 'Q2,A,B,C,D,"4, 2",', 'Q3,A,B,C,D,"3,1,2,4",', 'Q4,A,B,,,2,'].join('\n'),
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.questions.map((q) => q.correctAnswers)).toEqual([[1, 3], [2, 4], [1, 2, 3, 4], [2]]);
+  });
+
+  it('reports the row of every invalid answer', () => {
+    const result = parseAndValidateCsv(
+      [
+        HEADER,
+        'OK,A,B,C,D,"1,2",',
+        'Q2,A,B,C,D,"1,5",', // row 3: out of range
+        'Q3,A,B,C,D,"2,2",', // row 4: duplicate
+        'Q4,A,B,,,"1,3",', // row 5: choice3 is empty
+        'Q5,A,B,C,D,13,', // row 6: no separator
+        'Q6,A,B,C,D,"1,",', // row 7: trailing comma
+        'Q7,A,B,C,D,"1、3",', // row 8: full-width separator
+      ].join('\n'),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.questions).toEqual([]);
+    expect(result.errors.map((e) => [e.row, e.field])).toEqual(
+      [3, 4, 5, 6, 7, 8].map((row) => [row, 'answer']),
+    );
+    const messageAt = (row: number) => result.errors.find((e) => e.row === row)?.message;
+    expect(messageAt(3)).toContain('1〜4');
+    expect(messageAt(4)).toContain('重複');
+    expect(messageAt(5)).toContain('選択肢3が空欄です');
+    expect(messageAt(6)).toContain('1,3');
+  });
+
+  it('reports each empty choice that the answers point to', () => {
+    const result = parseAndValidateCsv([HEADER, 'Q1,A,B,,,"3,4",'].join('\n'));
+    expect(result.errors.map((e) => e.message)).toEqual([
+      expect.stringContaining('選択肢3が空欄です'),
+      expect.stringContaining('選択肢4が空欄です'),
+    ]);
+  });
+
+  it('rejects unquoted answers that would silently shift into the explanation column', () => {
+    const result = parseAndValidateCsv([HEADER, 'Q1,A,B,C,D,1,2,', 'Q2,A,B,C,D,1,3,解説'].join('\n'));
+    expect(result.ok).toBe(false);
+    expect(result.errors.map((e) => e.row)).toEqual([2, 3]);
+    expect(result.errors[0].message).toContain('ダブルクォート');
+  });
+
+  it('detects unquoted answers even when answer is the last column', () => {
+    const header = 'question,choice1,choice2,choice3,choice4,explanation,answer';
+    const shifted = parseAndValidateCsv([header, 'Q1,A,B,C,D,解説,1,3'].join('\n'));
+    expect(shifted.ok).toBe(false);
+    expect(shifted.errors.map((e) => [e.row, e.field])).toEqual([[2, 'answer']]);
+    expect(shifted.errors[0].message).toContain('ダブルクォート');
+
+    const valid = parseAndValidateCsv([header, 'Q1,A,B,C,D,解説,1,', 'Q2,A,B,C,D,解説,"1,3"'].join('\n'));
+    expect(valid.errors).toEqual([]);
+    expect(valid.questions.map((q) => q.correctAnswers)).toEqual([[1], [1, 3]]);
+  });
+
+  it('keeps accepting rows whose extra columns have nothing to do with the answer', () => {
+    const result = parseAndValidateCsv(
+      [HEADER, 'Q1,A,B,C,D,1,解説,', 'Q2,A,B,C,D,2,カンマ,入りの解説', 'Q3,A,B,C,D,2,3'].join('\n'),
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.questions.map((q) => q.correctAnswers)).toEqual([[1], [2], [2]]);
   });
 });

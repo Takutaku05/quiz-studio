@@ -19,9 +19,10 @@ export interface ShuffleOptions {
 export interface QuizResultItem {
   questionId: string;
   questionText: string;
-  selectedNumber: AnswerNumber | null;
-  selectedText: string;
-  correctText: string;
+  /** 選んだ選択肢（表示順）。空ならスキップ（未回答） */
+  selectedTexts: string[];
+  /** 正解の選択肢（表示順） */
+  correctTexts: string[];
   isCorrect: boolean;
   explanation: string | null;
 }
@@ -40,6 +41,18 @@ function fisherYatesShuffle<T>(items: readonly T[], rng: () => number = Math.ran
     [result[i], result[j]] = [result[j], result[i]];
   }
   return result;
+}
+
+/** 選んだ番号が正解とすべて一致したときだけ正解とする（順不同、部分点なし）。 */
+export function isCorrectSelection(
+  selected: readonly AnswerNumber[],
+  correctAnswers: readonly AnswerNumber[],
+): boolean {
+  const selectedSet = new Set(selected);
+  return (
+    selectedSet.size === correctAnswers.length &&
+    correctAnswers.every((num) => selectedSet.has(num))
+  );
 }
 
 function buildPreparedChoices(
@@ -61,7 +74,7 @@ function buildPreparedChoices(
     .map((entry) => ({
       originalNumber: entry.num,
       text: entry.text,
-      isCorrect: entry.num === question.answer,
+      isCorrect: question.correctAnswers.includes(entry.num),
     }));
 
   return shuffleChoices ? fisherYatesShuffle(nonEmptyChoices, rng) : nonEmptyChoices;
@@ -84,21 +97,17 @@ export function prepareQuizQuestions(
 
 export function calculateQuizResult(
   preparedQuestions: readonly PreparedQuestion[],
-  answersByQuestionId: Record<string, number | undefined>,
+  answersByQuestionId: Record<string, AnswerNumber[] | undefined>,
 ): QuizResult {
   const items: QuizResultItem[] = preparedQuestions.map((item) => {
-    const selectedNum = answersByQuestionId[item.source.id] ?? null;
-    const selectedChoice = item.choices.find((c) => c.originalNumber === selectedNum);
-    const correctChoice = item.choices.find((c) => c.isCorrect);
-    const isCorrect = Boolean(selectedChoice?.isCorrect);
+    const selected = answersByQuestionId[item.source.id] ?? [];
 
     return {
       questionId: item.source.id,
       questionText: item.source.question,
-      selectedNumber: (selectedNum as AnswerNumber | null) ?? null,
-      selectedText: selectedChoice?.text ?? 'スキップ（未回答）',
-      correctText: correctChoice?.text ?? '',
-      isCorrect,
+      selectedTexts: item.choices.filter((c) => selected.includes(c.originalNumber)).map((c) => c.text),
+      correctTexts: item.choices.filter((c) => c.isCorrect).map((c) => c.text),
+      isCorrect: isCorrectSelection(selected, item.source.correctAnswers),
       explanation: item.source.explanation,
     };
   });
@@ -117,12 +126,11 @@ export function calculateQuizResult(
 
 export function extractWrongQuestions(
   preparedQuestions: readonly PreparedQuestion[],
-  answersByQuestionId: Record<string, number | undefined>,
+  answersByQuestionId: Record<string, AnswerNumber[] | undefined>,
 ): Question[] {
   return preparedQuestions
-    .filter((item) => {
-      const selectedNum = answersByQuestionId[item.source.id];
-      return selectedNum !== item.source.answer;
-    })
+    .filter(
+      (item) => !isCorrectSelection(answersByQuestionId[item.source.id] ?? [], item.source.correctAnswers),
+    )
     .map((item) => item.source);
 }

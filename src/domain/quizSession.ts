@@ -15,6 +15,24 @@ export function toSessionSnapshot(prepared: readonly PreparedQuestion[]): Sessio
   };
 }
 
+function isAnswerNumber(value: unknown): value is AnswerNumber {
+  return value === 1 || value === 2 || value === 3 || value === 4;
+}
+
+/**
+ * 保存された解答を `{ 問題ID: 選んだ番号の配列 }` にそろえる。
+ * 複数正解に対応する前（Issue #48 より前）の、番号1つだけの形式も読み込む。不正な値は未回答として扱う。
+ */
+export function normalizeSessionAnswers(raw: unknown): Record<string, AnswerNumber[]> {
+  const normalized: Record<string, AnswerNumber[]> = {};
+  if (typeof raw !== 'object' || raw === null) return normalized;
+  for (const [questionId, value] of Object.entries(raw)) {
+    const numbers = [...new Set(Array.isArray(value) ? value : [value])].filter(isAnswerNumber).sort((a, b) => a - b);
+    if (numbers.length > 0) normalized[questionId] = numbers;
+  }
+  return normalized;
+}
+
 function choiceText(question: Question, num: AnswerNumber): string | null {
   const texts = [question.choice1, question.choice2, question.choice3, question.choice4];
   return texts[num - 1] ?? null;
@@ -37,7 +55,7 @@ function restoreChoices(question: Question, order: readonly AnswerNumber[] | und
   return order.map((num) => ({
     originalNumber: num,
     text: choiceText(question, num) as string,
-    isCorrect: num === question.answer,
+    isCorrect: question.correctAnswers.includes(num),
   }));
 }
 

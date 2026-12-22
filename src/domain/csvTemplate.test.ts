@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseAndValidateCsv } from './csvParser';
 import {
   buildCsvTemplateContent,
+  CSV_COLUMN_GUIDES,
   CSV_TEMPLATE_FILENAME,
   downloadCsvTemplate,
   escapeCsvCell,
@@ -22,7 +23,7 @@ describe('csvTemplate', () => {
         choice2: '大阪',
         choice3: '名古屋',
         choice4: '福岡',
-        answer: 1,
+        correctAnswers: [1],
         explanation: '日本の首都は東京です。（4択の例）',
       },
       {
@@ -31,7 +32,7 @@ describe('csvTemplate', () => {
         choice2: 'いいえ',
         choice3: null,
         choice4: null,
-        answer: 1,
+        correctAnswers: [1],
         explanation: 'choice3・choice4を空欄にすると2択問題になります。',
       },
       {
@@ -40,10 +41,25 @@ describe('csvTemplate', () => {
         choice2: '選択肢B',
         choice3: '選択肢C',
         choice4: null,
-        answer: 2,
+        correctAnswers: [2],
         explanation: null,
       },
+      {
+        question: '次のうち、偶数をすべて選んでください。',
+        choice1: '2',
+        choice2: '3',
+        choice3: '4',
+        choice4: '5',
+        correctAnswers: [1, 3],
+        explanation: '正解が複数ある場合は、answerに 1,3 のようにカンマ区切りで書きます。',
+      },
     ]);
+  });
+
+  it('quotes the multiple-answer example and explains how to write it', () => {
+    expect(buildCsvTemplateContent()).toContain(',"1,3",');
+    const guide = CSV_COLUMN_GUIDES.find((g) => g.name === 'answer');
+    expect(guide?.description).toContain('1,3');
   });
 
   it('escapes commas, double quotes, and newlines according to RFC 4180', () => {
