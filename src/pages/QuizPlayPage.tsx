@@ -4,10 +4,12 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  CheckSquare2,
   Play,
   RotateCcw,
   Shuffle,
   SkipForward,
+  Square,
   XCircle,
 } from 'lucide-react';
 import { ResumeSessionCard } from '../components/ResumeSessionCard';
@@ -16,6 +18,7 @@ import { useApp } from '../context/AppContext';
 import {
   calculateQuizResult,
   extractWrongQuestions,
+  isCorrectSelection,
   prepareQuizQuestions,
   type PreparedChoice,
   type PreparedQuestion,
@@ -45,6 +48,33 @@ interface ActiveSessionSettings {
   shuffleChoices: boolean;
 }
 
+interface ResultChoicesProps {
+  label: string;
+  texts: string[];
+  className: string;
+}
+
+/** 選択肢が1つなら1行で、複数ならどこまでが1つの選択肢か分かるように箇条書きで表示する。 */
+function ResultChoices({ label, texts, className }: ResultChoicesProps) {
+  if (texts.length <= 1) {
+    return (
+      <p>
+        {label}: <span className={className}>{texts[0] ?? 'スキップ（未回答）'}</span>
+      </p>
+    );
+  }
+  return (
+    <div>
+      <p>{label}:</p>
+      <ul aria-label={label} className={`list-disc pl-5 ${className}`}>
+        {texts.map((text, index) => (
+          <li key={index}>{text}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function QuizPlayPage() {
   const { quizId } = useParams<{ quizId: string }>();
   const { user, quizRepository, studyRepository } = useApp();
@@ -67,7 +97,9 @@ export function QuizPlayPage() {
   // Playing state
   const [preparedQuestions, setPreparedQuestions] = useState<PreparedQuestion[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, AnswerNumber>>({});
+  // Confirmed answers only. The current question's pick lives in draftSelection until it is final.
+  const [answers, setAnswers] = useState<Record<string, AnswerNumber[]>>({});
+  const [draftSelection, setDraftSelection] = useState<AnswerNumber[]>([]);
   const [activeSettings, setActiveSettings] = useState<ActiveSessionSettings | null>(null);
   // One-by-one: the current question was skipped, so its answer is revealed without a pick.
   const [skippedCurrent, setSkippedCurrent] = useState(false);
@@ -76,8 +108,8 @@ export function QuizPlayPage() {
   // and the final delete always runs after every pending save.
   const sessionWriteQueue = useRef<Promise<void>>(Promise.resolve());
 
-  // After a choice is picked, bring the "次へ" button into view so small screens
-  // don't have to scroll down past the explanation by hand.
+  // After an answer is picked (or confirmed, when several must be picked), bring the "次へ"
+  // button into view so small screens don't have to scroll down past the explanation by hand.
   const nextButtonRef = useRef<HTMLButtonElement>(null);
   const [scrollToNextRequest, setScrollToNextRequest] = useState(0);
 
@@ -100,6 +132,7 @@ export function QuizPlayPage() {
       setPreparedQuestions([]);
       setCurrentIndex(0);
       setAnswers({});
+      setDraftSelection([]);
       setSkippedCurrent(false);
       setActiveSettings(null);
       setSaveFailed(false);
@@ -148,7 +181,7 @@ export function QuizPlayPage() {
   const persistSession = (
     settings: ActiveSessionSettings,
     prepared: readonly PreparedQuestion[],
-    nextAnswers: Record<string, AnswerNumber>,
+    nextAnswers: Record<string, AnswerNumber[]>,
     nextIndex: number,
   ) => {
     if (!userId || !quiz) return;
@@ -191,6 +224,7 @@ export function QuizPlayPage() {
     setPreparedQuestions(prepared);
     setCurrentIndex(0);
     setAnswers({});
+    setDraftSelection([]);
     setSkippedCurrent(false);
     setActiveSettings(settings);
     setPendingSession(null);
@@ -218,6 +252,7 @@ export function QuizPlayPage() {
     });
     setPreparedQuestions(restored);
     setAnswers(pendingSession.answers);
+    setDraftSelection([]);
     setSkippedCurrent(false);
     setPendingSession(null);
     setSaveFailed(false);
@@ -231,11 +266,12 @@ export function QuizPlayPage() {
   };
 
   const currentQuestion = preparedQuestions[currentIndex];
-  const selectedAnswer = currentQuestion
-    ? answers[currentQuestion.source.id]
-    : undefined;
-  const hasAnsweredCurrent = selectedAnswer !== undefined;
-  const isRevealed = mode === 'one_by_one' && (hasAnsweredCurrent || skippedCurrent);
+  const confirmedSelection = currentQuestion ? answers[currentQuestion.source.id] : undefined;
+  const selectedNumbers = confirmedSelection ?? draftSelection;
+  const requiredCount = currentQuestion?.source.correctAnswers.length ?? 1;
+  const isMultiple = requiredCount > 1;
+  const isSelectionComplete = selectedNumbers.length === requiredCount;
+  const isRevealed = mode === 'one_by_one' && (confirmedSelection !== undefined || skippedCurrent);
 
   const result = useMemo(() => {
     if (phase !== 'result') return null;
@@ -274,24 +310,49 @@ export function QuizPlayPage() {
   }
 
   const handleSelectChoice = (choice: PreparedChoice) => {
-    if (!currentQuestion) return;
-    if (isRevealed) return;
-    const nextAnswers = {
-      ...answers,
-      [currentQuestion.source.id]: choice.originalNumber,
-    };
-    setAnswers(nextAnswers);
-    setScrollToNextRequest((prev) => prev + 1);
+    if (!currentQuestion || isRevealed) return;
+    const picked = choice.originalNumber;
 
-    // One-by-one: the answer is final the moment it is picked.
-    if (mode === 'one_by_one' && activeSettings) {
-      recordAnswer(currentQuestion.source, choice.isCorrect);
-      persistSession(activeSettings, preparedQuestions, nextAnswers, currentIndex + 1);
+    if (isMultiple) {
+      // Pressing again takes the pick back; the answer is final only once it is confirmed.
+      setDraftSelection((prev) => {
+        if (prev.includes(picked)) return prev.filter((num) => num !== picked);
+        return prev.length < requiredCount ? [...prev, picked].sort((a, b) => a - b) : prev;
+      });
+      return;
     }
+
+    setScrollToNextRequest((prev) => prev + 1);
+    if (mode === 'one_by_one') {
+      // One-by-one: the answer is final the moment it is picked.
+      confirmAnswer([picked]);
+    } else {
+      setDraftSelection([picked]);
+    }
+  };
+
+  /** Makes the selection final: this is the only place an answer is recorded and saved. */
+  const confirmAnswer = (selection: AnswerNumber[]) => {
+    if (!currentQuestion || !activeSettings) return;
+    const nextAnswers = { ...answers, [currentQuestion.source.id]: selection };
+    setAnswers(nextAnswers);
+    setDraftSelection([]);
+    recordAnswer(
+      currentQuestion.source,
+      isCorrectSelection(selection, currentQuestion.source.correctAnswers),
+    );
+    persistSession(activeSettings, preparedQuestions, nextAnswers, currentIndex + 1);
+  };
+
+  const handleConfirm = () => {
+    if (isRevealed || !isSelectionComplete) return;
+    confirmAnswer(draftSelection);
+    setScrollToNextRequest((prev) => prev + 1);
   };
 
   const goToNextQuestion = () => {
     setSkippedCurrent(false);
+    setDraftSelection([]);
     if (currentIndex + 1 < preparedQuestions.length) {
       setCurrentIndex((prev) => prev + 1);
     } else {
@@ -301,9 +362,9 @@ export function QuizPlayPage() {
 
   const handleNext = () => {
     // Test mode: the answer becomes final when moving on.
-    if (mode === 'test' && currentQuestion && selectedAnswer !== undefined && activeSettings) {
-      recordAnswer(currentQuestion.source, selectedAnswer === currentQuestion.source.answer);
-      persistSession(activeSettings, preparedQuestions, answers, currentIndex + 1);
+    if (mode === 'test') {
+      if (!isSelectionComplete) return;
+      confirmAnswer(draftSelection);
     }
     goToNextQuestion();
   };
@@ -312,10 +373,9 @@ export function QuizPlayPage() {
   // never counts as mastered, and the question stays a review target.
   const handleSkip = () => {
     if (!currentQuestion || !activeSettings || isRevealed) return;
-    const { [currentQuestion.source.id]: _discarded, ...nextAnswers } = answers;
-    setAnswers(nextAnswers);
+    setDraftSelection([]);
     recordAnswer(currentQuestion.source, false);
-    persistSession(activeSettings, preparedQuestions, nextAnswers, currentIndex + 1);
+    persistSession(activeSettings, preparedQuestions, answers, currentIndex + 1);
 
     if (mode === 'one_by_one') {
       setSkippedCurrent(true);
@@ -506,9 +566,20 @@ export function QuizPlayPage() {
                 {currentQuestion.source.question}
               </p>
 
+              {isMultiple && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-sm text-indigo-900">
+                  <span className="font-semibold">{requiredCount}つ選んでください</span>
+                  <span role="status" className="text-xs font-semibold tabular-nums">
+                    {selectedNumbers.length} / {requiredCount} 選択中
+                  </span>
+                </div>
+              )}
+
               <div className="space-y-3">
                 {currentQuestion.choices.map((choice) => {
-                  const isSelected = selectedAnswer === choice.originalNumber;
+                  const isSelected = selectedNumbers.includes(choice.originalNumber);
+                  // Once enough choices are picked, one must be taken back before picking another.
+                  const isBlocked = isMultiple && isSelectionComplete && !isSelected;
                   let buttonStyle =
                     'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40';
 
@@ -522,20 +593,33 @@ export function QuizPlayPage() {
                     } else {
                       buttonStyle = 'border-slate-200 bg-slate-50 text-slate-400';
                     }
-                  } else if (mode === 'test' && isSelected) {
+                  } else if (isSelected) {
                     buttonStyle =
                       'border-indigo-600 bg-indigo-50 text-indigo-900 font-semibold ring-1 ring-indigo-600';
+                  } else if (isBlocked) {
+                    buttonStyle = 'border-slate-200 bg-slate-50 text-slate-400';
                   }
+                  const SelectionIcon = isSelected ? CheckSquare2 : Square;
 
                   return (
                     <button
                       key={choice.originalNumber}
                       type="button"
-                      disabled={isRevealed}
+                      disabled={isRevealed || isBlocked}
+                      aria-pressed={isMultiple ? isSelected : undefined}
                       onClick={() => handleSelectChoice(choice)}
-                      className={`w-full text-left rounded-xl border px-4 py-4 text-sm sm:text-base transition-colors cursor-pointer disabled:cursor-default ${buttonStyle}`}
+                      className={`w-full text-left rounded-xl border px-4 py-4 text-sm sm:text-base transition-colors cursor-pointer disabled:cursor-default ${
+                        isMultiple ? 'flex items-start gap-3' : ''
+                      } ${buttonStyle}`}
                     >
-                      {choice.text}
+                      {isMultiple ? (
+                        <>
+                          <SelectionIcon aria-hidden="true" className="w-5 h-5 mt-0.5 shrink-0" />
+                          <span className="min-w-0">{choice.text}</span>
+                        </>
+                      ) : (
+                        choice.text
+                      )}
                     </button>
                   );
                 })}
@@ -548,9 +632,7 @@ export function QuizPlayPage() {
                       <SkipForward className="w-5 h-5" />
                       <span>スキップしました（不正解として記録）</span>
                     </div>
-                  ) : currentQuestion.choices.find(
-                    (c) => c.originalNumber === selectedAnswer,
-                  )?.isCorrect ? (
+                  ) : isCorrectSelection(selectedNumbers, currentQuestion.source.correctAnswers) ? (
                     <div className="flex items-center gap-2 text-emerald-700 font-bold">
                       <CheckCircle2 className="w-5 h-5" />
                       <span>正解！</span>
@@ -569,12 +651,24 @@ export function QuizPlayPage() {
                 </div>
               )}
 
-              {(hasAnsweredCurrent || skippedCurrent) && (
+              {isMultiple && mode === 'one_by_one' && !isRevealed && (
+                <button
+                  type="button"
+                  disabled={!isSelectionComplete}
+                  onClick={handleConfirm}
+                  className="w-full rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold py-3.5 transition-colors cursor-pointer"
+                >
+                  回答する
+                </button>
+              )}
+
+              {(isRevealed || (mode === 'test' && (isMultiple || isSelectionComplete))) && (
                 <button
                   ref={nextButtonRef}
                   type="button"
+                  disabled={!isRevealed && !isSelectionComplete}
                   onClick={handleNext}
-                  className="w-full scroll-mb-6 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3.5 transition-colors cursor-pointer"
+                  className="w-full scroll-mb-6 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold py-3.5 transition-colors cursor-pointer"
                 >
                   {currentIndex + 1 < preparedQuestions.length
                     ? '次へ'
@@ -655,34 +749,30 @@ export function QuizPlayPage() {
                       className={`shrink-0 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                         item.isCorrect
                           ? 'bg-emerald-50 text-emerald-700'
-                          : item.selectedNumber === null
+                          : item.selectedTexts.length === 0
                             ? 'bg-amber-50 text-amber-700'
                             : 'bg-rose-50 text-rose-700'
                       }`}
                     >
-                      {item.isCorrect ? '正解' : item.selectedNumber === null ? 'スキップ' : '不正解'}
+                      {item.isCorrect ? '正解' : item.selectedTexts.length === 0 ? 'スキップ' : '不正解'}
                     </span>
                   </div>
 
                   <div className="text-xs sm:text-sm space-y-1 text-slate-600">
-                    <p>
-                      あなたの回答:{' '}
-                      <span
-                        className={
-                          item.isCorrect
-                            ? 'text-emerald-700 font-semibold'
-                            : 'text-rose-700 font-semibold'
-                        }
-                      >
-                        {item.selectedText}
-                      </span>
-                    </p>
-                    <p>
-                      正解:{' '}
-                      <span className="text-emerald-700 font-semibold">
-                        {item.correctText}
-                      </span>
-                    </p>
+                    <ResultChoices
+                      label="あなたの回答"
+                      texts={item.selectedTexts}
+                      className={
+                        item.isCorrect
+                          ? 'text-emerald-700 font-semibold'
+                          : 'text-rose-700 font-semibold'
+                      }
+                    />
+                    <ResultChoices
+                      label="正解"
+                      texts={item.correctTexts}
+                      className="text-emerald-700 font-semibold"
+                    />
                   </div>
 
                   {item.explanation && (

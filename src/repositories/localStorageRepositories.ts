@@ -1,4 +1,5 @@
 import type {
+  AnswerNumber,
   ImportSharedQuizResult,
   PasskeyCredential,
   Question,
@@ -69,6 +70,25 @@ function readJson<T>(key: string, fallback: T): T {
 
 function writeJson<T>(key: string, value: T): void {
   localStorage.setItem(key, JSON.stringify(value));
+}
+
+/** Issue #48 より前に保存された問題は、正解を `answer`（番号1つ）で持つ。 */
+type StoredQuestion = Omit<Question, 'correctAnswers'> & {
+  correctAnswers?: AnswerNumber[];
+  answer?: AnswerNumber;
+};
+
+type StoredQuiz = Omit<Quiz, 'questions'> & { questions: StoredQuestion[] };
+
+function toQuestion({ answer, correctAnswers, ...rest }: StoredQuestion): Question {
+  return { ...rest, correctAnswers: correctAnswers ?? (answer === undefined ? [] : [answer]) };
+}
+
+function readQuizzes(): Quiz[] {
+  return readJson<StoredQuiz[]>(STORAGE_KEYS.QUIZZES, []).map((quiz) => ({
+    ...quiz,
+    questions: quiz.questions.map(toQuestion),
+  }));
 }
 
 function toPublicUser(stored: StoredUser): User {
@@ -184,7 +204,7 @@ export class LocalQuizRepository implements QuizRepository {
   private readonly inFlightImports = new Map<string, Promise<ImportSharedQuizResult>>();
 
   async listSummariesByUser(userId: string): Promise<QuizSummary[]> {
-    const quizzes = readJson<Quiz[]>(STORAGE_KEYS.QUIZZES, []);
+    const quizzes = readQuizzes();
     return quizzes
       .filter((q) => q.userId === userId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -198,7 +218,7 @@ export class LocalQuizRepository implements QuizRepository {
   }
 
   async getById(quizId: string, userId: string): Promise<Quiz | null> {
-    const quizzes = readJson<Quiz[]>(STORAGE_KEYS.QUIZZES, []);
+    const quizzes = readQuizzes();
     const found = quizzes.find((q) => q.id === quizId && q.userId === userId);
     return found ?? null;
   }
@@ -228,13 +248,13 @@ export class LocalQuizRepository implements QuizRepository {
       questions,
     };
 
-    const quizzes = readJson<Quiz[]>(STORAGE_KEYS.QUIZZES, []);
+    const quizzes = readQuizzes();
     writeJson(STORAGE_KEYS.QUIZZES, [...quizzes, newQuiz]);
     return newQuiz;
   }
 
   async delete(quizId: string, userId: string): Promise<boolean> {
-    const quizzes = readJson<Quiz[]>(STORAGE_KEYS.QUIZZES, []);
+    const quizzes = readQuizzes();
     const target = quizzes.find((q) => q.id === quizId && q.userId === userId);
     if (!target) {
       return false;
@@ -356,7 +376,7 @@ export class LocalQuizRepository implements QuizRepository {
     const share = shares.find((s) => s.token === cleanToken && s.isActive);
     if (!share) return null;
 
-    const quizzes = readJson<Quiz[]>(STORAGE_KEYS.QUIZZES, []);
+    const quizzes = readQuizzes();
     const quiz = quizzes.find((q) => q.id === share.quizId);
     if (!quiz) return null;
 
@@ -395,7 +415,7 @@ export class LocalQuizRepository implements QuizRepository {
       throw new Error('共有リンクが見つからないか、共有が停止されています。');
     }
 
-    const quizzes = readJson<Quiz[]>(STORAGE_KEYS.QUIZZES, []);
+    const quizzes = readQuizzes();
     const sourceQuiz = quizzes.find((q) => q.id === share.quizId);
     if (!sourceQuiz) {
       throw new Error('共有元の問題集が見つかりません。');
@@ -439,7 +459,7 @@ export class LocalQuizRepository implements QuizRepository {
           choice2: q.choice2,
           choice3: q.choice3,
           choice4: q.choice4,
-          answer: q.answer,
+          correctAnswers: q.correctAnswers,
           explanation: q.explanation,
         })),
     });

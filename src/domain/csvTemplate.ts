@@ -44,7 +44,7 @@ export const CSV_COLUMN_GUIDES: readonly CsvColumnGuide[] = [
     name: 'answer',
     label: '正解番号',
     required: true,
-    description: '半角数字 1〜4（空欄の選択肢は指定不可）',
+    description: '半角数字 1〜4（空欄の選択肢は指定不可）。正解が複数ある場合は 1,3 のように半角カンマ区切り（CSVファイルでは "1,3" と囲む）',
   },
   {
     name: 'explanation',
@@ -60,7 +60,7 @@ export interface CsvTemplateRow {
   choice2: string;
   choice3: string;
   choice4: string;
-  answer: '1' | '2' | '3' | '4';
+  answer: string;
   explanation: string;
 }
 
@@ -91,6 +91,15 @@ export const CSV_TEMPLATE_SAMPLE_ROWS: readonly CsvTemplateRow[] = [
     choice4: '',
     answer: '2',
     explanation: '',
+  },
+  {
+    question: '次のうち、偶数をすべて選んでください。',
+    choice1: '2',
+    choice2: '3',
+    choice3: '4',
+    choice4: '5',
+    answer: '1,3',
+    explanation: '正解が複数ある場合は、answerに 1,3 のようにカンマ区切りで書きます。',
   },
 ] as const;
 

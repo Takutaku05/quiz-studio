@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AnswerNumber } from '../domain/types';
 import {
   LocalAuthRepository,
   LocalQuizRepository,
@@ -94,7 +95,7 @@ describe('Bolt 03: localStorageRepositories', () => {
             choice2: 'リレーショナルDB',
             choice3: null,
             choice4: null,
-            answer: 1,
+            correctAnswers: [1],
             explanation: 'Simple Storage Serviceです。',
           },
         ],
@@ -109,7 +110,7 @@ describe('Bolt 03: localStorageRepositories', () => {
             choice2: 'Control Power Unit',
             choice3: null,
             choice4: null,
-            answer: 1,
+            correctAnswers: [1],
             explanation: null,
           },
         ],
@@ -162,7 +163,7 @@ describe('Bolt 03: localStorageRepositories', () => {
             choice2: 'みかん',
             choice3: null,
             choice4: null,
-            answer: 1,
+            correctAnswers: [1],
             explanation: 'Apple はりんごです。',
           },
         ],
@@ -230,7 +231,7 @@ describe('Bolt 03: localStorageRepositories', () => {
             choice2: '6',
             choice3: null,
             choice4: null,
-            answer: 1,
+            correctAnswers: [1],
             explanation: null,
           },
         ],
@@ -266,6 +267,56 @@ describe('Bolt 03: localStorageRepositories', () => {
       const reImported = await quizRepo.importByShareToken(regenerated.token, recipient.id);
       expect(reImported.status).toBe('imported');
       expect(reImported.quizId).not.toBe(firstImport.quizId);
+    });
+  });
+
+  describe('Bolt 19: multiple correct answers', () => {
+    const multi = {
+      question: '偶数を2つ選んでください',
+      choice1: '2',
+      choice2: '3',
+      choice3: '4',
+      choice4: null,
+      correctAnswers: [1, 3] as AnswerNumber[],
+      explanation: null,
+    };
+
+    it('keeps every correct answer when a shared quiz is imported', async () => {
+      const owner = await authRepo.signUp('multi-owner@example.com', 'password123');
+      const recipient = await authRepo.signUp('multi-recipient@example.com', 'password123');
+      const quiz = await quizRepo.create(owner.id, { title: '複数正解', questions: [multi] });
+      const share = await quizRepo.enableShare(quiz.id, owner.id);
+
+      const imported = await quizRepo.importByShareToken(share.token, recipient.id);
+
+      const copy = await quizRepo.getById(imported.quizId, recipient.id);
+      expect(copy?.questions[0].correctAnswers).toEqual([1, 3]);
+    });
+
+    it('reads and shares quizzes stored with a single "answer" before Issue #48', async () => {
+      const owner = await authRepo.signUp('legacy-owner@example.com', 'password123');
+      const recipient = await authRepo.signUp('legacy-recipient@example.com', 'password123');
+      const { correctAnswers: _correctAnswers, ...withoutAnswers } = multi;
+      localStorage.setItem(
+        'csv_quiz_studio_quizzes',
+        JSON.stringify([
+          {
+            id: 'legacy-quiz',
+            userId: owner.id,
+            title: '以前の問題集',
+            createdAt: '2026-11-01T00:00:00Z',
+            questions: [{ ...withoutAnswers, id: 'legacy-q1', quizId: 'legacy-quiz', orderIndex: 0, answer: 3 }],
+          },
+        ]),
+      );
+
+      const legacy = await quizRepo.getById('legacy-quiz', owner.id);
+      expect(legacy?.questions[0]).toMatchObject({ id: 'legacy-q1', correctAnswers: [3] });
+
+      const share = await quizRepo.enableShare('legacy-quiz', owner.id);
+      const imported = await quizRepo.importByShareToken(share.token, recipient.id);
+      const copy = await quizRepo.getById(imported.quizId, recipient.id);
+      expect(copy?.questions[0].correctAnswers).toEqual([3]);
     });
   });
 });

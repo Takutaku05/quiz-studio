@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { prepareQuizQuestions } from './quizEngine';
-import { restorePreparedQuestions, toSessionSnapshot } from './quizSession';
+import { normalizeSessionAnswers, restorePreparedQuestions, toSessionSnapshot } from './quizSession';
 import type { Question } from './types';
 
 const questions: Question[] = [
-  { id: 'q1', quizId: 'quiz-1', orderIndex: 0, question: '2択', choice1: 'はい', choice2: 'いいえ', choice3: null, choice4: null, answer: 2, explanation: null },
-  { id: 'q2', quizId: 'quiz-1', orderIndex: 1, question: '4択', choice1: 'A', choice2: 'B', choice3: 'C', choice4: 'D', answer: 3, explanation: '解説' },
-  { id: 'q3', quizId: 'quiz-1', orderIndex: 2, question: '3択', choice1: 'X', choice2: 'Y', choice3: 'Z', choice4: '', answer: 1, explanation: null },
+  { id: 'q1', quizId: 'quiz-1', orderIndex: 0, question: '2択', choice1: 'はい', choice2: 'いいえ', choice3: null, choice4: null, correctAnswers: [2], explanation: null },
+  { id: 'q2', quizId: 'quiz-1', orderIndex: 1, question: '4択', choice1: 'A', choice2: 'B', choice3: 'C', choice4: 'D', correctAnswers: [3], explanation: '解説' },
+  { id: 'q3', quizId: 'quiz-1', orderIndex: 2, question: '3択', choice1: 'X', choice2: 'Y', choice3: 'Z', choice4: '', correctAnswers: [1], explanation: null },
 ];
 
 /** Deterministic RNG so shuffles are reproducible. */
@@ -55,5 +55,25 @@ describe('Bolt 11: session snapshot & restore', () => {
 
   it('returns null for an empty session', () => {
     expect(restorePreparedQuestions(questions, { questionIds: [], choicesOrder: {} })).toBeNull();
+  });
+});
+
+describe('Bolt 19: sessions with multiple correct answers', () => {
+  it('restores every correct choice of a shuffled multiple-answer question', () => {
+    const multi: Question = { ...questions[1], id: 'm1', correctAnswers: [2, 4] };
+    const prepared = prepareQuizQuestions([multi], { shuffleQuestions: false, shuffleChoices: true }, seededRng(5));
+    const restored = restorePreparedQuestions([multi], toSessionSnapshot(prepared));
+
+    expect(restored).toEqual(prepared);
+    expect(restored![0].choices.filter((c) => c.isCorrect).map((c) => c.originalNumber).sort()).toEqual([2, 4]);
+  });
+
+  it('reads answers saved before multiple answers were supported', () => {
+    expect(normalizeSessionAnswers({ q1: 2, q2: [3, 1] })).toEqual({ q1: [2], q2: [1, 3] });
+  });
+
+  it('drops malformed answers instead of failing', () => {
+    expect(normalizeSessionAnswers(null)).toEqual({});
+    expect(normalizeSessionAnswers({ q1: 7, q2: 'x', q3: [], q4: [2, 9, 2], q5: null })).toEqual({ q4: [2] });
   });
 });

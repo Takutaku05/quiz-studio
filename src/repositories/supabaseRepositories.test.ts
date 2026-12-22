@@ -228,12 +228,16 @@ describe('SupabaseQuizRepository.getById', () => {
       title: 'T',
       created_at: '2026-01-01T00:00:00Z',
       questions: [
-        { id: 'b', quiz_id: 'q1', order_index: 1, question: 'Q2', choice1: 'a', choice2: 'b', choice3: null, choice4: null, answer: 2, explanation: null },
-        { id: 'a', quiz_id: 'q1', order_index: 0, question: 'Q1', choice1: 'a', choice2: 'b', choice3: 'c', choice4: null, answer: 1, explanation: 'e' },
+        { id: 'b', quiz_id: 'q1', order_index: 1, question: 'Q2', choice1: 'a', choice2: 'b', choice3: null, choice4: null, correct_answers: [2], explanation: null },
+        { id: 'a', quiz_id: 'q1', order_index: 0, question: 'Q1', choice1: 'a', choice2: 'b', choice3: 'c', choice4: null, correct_answers: [1, 3], explanation: 'e' },
       ],
     };
+    let selected = '';
     const builder = {
-      select: () => builder,
+      select: (columns: string) => {
+        selected = columns;
+        return builder;
+      },
       eq: () => builder,
       maybeSingle: () => Promise.resolve({ data: row, error: null }),
     };
@@ -241,7 +245,9 @@ describe('SupabaseQuizRepository.getById', () => {
     const quiz = await new SupabaseQuizRepository(client).getById('q1', 'u1');
     expect(quiz?.userId).toBe('u1');
     expect(quiz?.questions.map((q) => q.question)).toEqual(['Q1', 'Q2']);
-    expect(quiz?.questions[0]).toMatchObject({ quizId: 'q1', orderIndex: 0, answer: 1, explanation: 'e' });
+    expect(quiz?.questions[0]).toMatchObject({ quizId: 'q1', orderIndex: 0, correctAnswers: [1, 3], explanation: 'e' });
+    expect(quiz?.questions[1].correctAnswers).toEqual([2]);
+    expect(selected).toContain('correct_answers');
   });
 
   it('treats an invalid UUID as not found', async () => {
@@ -252,6 +258,31 @@ describe('SupabaseQuizRepository.getById', () => {
     };
     const client = { from: () => builder } as unknown as SupabaseClient;
     await expect(new SupabaseQuizRepository(client).getById('bad', 'u1')).resolves.toBeNull();
+  });
+});
+
+describe('SupabaseQuizRepository.create', () => {
+  it('sends every correct answer to create_quiz_with_questions', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: 'q1', error: null });
+    const row = { id: 'q1', user_id: 'u1', title: 'T', created_at: '2026-01-01T00:00:00Z', questions: [] };
+    const builder = {
+      select: () => builder,
+      eq: () => builder,
+      maybeSingle: () => Promise.resolve({ data: row, error: null }),
+    };
+    const client = { from: () => builder, rpc } as unknown as SupabaseClient;
+
+    await new SupabaseQuizRepository(client).create('u1', {
+      title: 'T',
+      questions: [
+        { question: 'Q', choice1: 'a', choice2: 'b', choice3: 'c', choice4: null, correctAnswers: [1, 3], explanation: null },
+      ],
+    });
+
+    expect(rpc).toHaveBeenCalledWith('create_quiz_with_questions', {
+      p_title: 'T',
+      p_questions: [expect.objectContaining({ question: 'Q', correctAnswers: [1, 3] })],
+    });
   });
 });
 

@@ -27,8 +27,8 @@ async function createFixture(studyRepo: StudyRepository = new LocalStudyReposito
   const quiz = await quizRepo.create(user.id, {
     title: '学習履歴テスト',
     questions: [
-      { question: '2択の問題です', choice1: 'はい', choice2: 'いいえ', choice3: null, choice4: null, answer: 1, explanation: null },
-      { question: '3択の問題です', choice1: 'リンゴ', choice2: 'バナナ', choice3: 'ミカン', choice4: null, answer: 3, explanation: null },
+      { question: '2択の問題です', choice1: 'はい', choice2: 'いいえ', choice3: null, choice4: null, correctAnswers: [1], explanation: null },
+      { question: '3択の問題です', choice1: 'リンゴ', choice2: 'バナナ', choice3: 'ミカン', choice4: null, correctAnswers: [3], explanation: null },
     ],
   });
   return { authRepo, quizRepo, studyRepo, user, quiz };
@@ -80,7 +80,7 @@ describe('Bolt 12: QuizPlayPage study history & resume', () => {
         mode: 'one_by_one',
         targetFilter: 'all',
         currentIndex: 1,
-        answers: { [q1]: 2 },
+        answers: { [q1]: [2] },
       });
     });
   });
@@ -110,7 +110,7 @@ describe('Bolt 12: QuizPlayPage study history & resume', () => {
       expect(await fx.studyRepo.getSession(fx.user.id, fx.quiz.id)).toMatchObject({
         mode: 'test',
         currentIndex: 1,
-        answers: { [q1]: 1 },
+        answers: { [q1]: [1] },
       });
     });
   });
@@ -223,7 +223,7 @@ describe('Bolt 12: QuizPlayPage study history & resume', () => {
     // Answer the first shown question correctly, then leave.
     const firstQuestionText = screen.getByTestId('question-card').querySelector('p')?.textContent;
     const firstQuestion = fx.quiz.questions.find((q) => q.question === firstQuestionText)!;
-    const correctText = [firstQuestion.choice1, firstQuestion.choice2, firstQuestion.choice3][firstQuestion.answer - 1]!;
+    const correctText = [firstQuestion.choice1, firstQuestion.choice2, firstQuestion.choice3][firstQuestion.correctAnswers[0] - 1]!;
     await ue.click(screen.getByRole('button', { name: correctText }));
     await waitFor(async () => {
       expect((await fx.studyRepo.getSession(fx.user.id, fx.quiz.id))?.currentIndex).toBe(1);
@@ -245,7 +245,7 @@ describe('Bolt 12: QuizPlayPage study history & resume', () => {
     expect(choiceTexts()).toEqual(saved.choicesOrder[secondQuestion.id].map((n) => texts[n - 1]));
 
     // Answer the remaining question wrongly: the score must include the pre-interruption answer.
-    const wrongNumber = saved.choicesOrder[secondQuestion.id].find((n) => n !== secondQuestion.answer)!;
+    const wrongNumber = saved.choicesOrder[secondQuestion.id].find((n) => !secondQuestion.correctAnswers.includes(n))!;
     await ue.click(screen.getByRole('button', { name: texts[wrongNumber - 1]! }));
     await ue.click(screen.getByRole('button', { name: '結果を見る' }));
     expect(await screen.findByText('1 / 2')).toBeInTheDocument();
@@ -264,7 +264,7 @@ describe('Bolt 12: QuizPlayPage study history & resume', () => {
       shuffleChoices: false,
       questionIds: [q1, q2],
       choicesOrder: { [q1]: [1, 2], [q2]: [1, 2, 3] },
-      answers: { [q1]: 1 },
+      answers: { [q1]: [1] },
       currentIndex: 1,
     });
     const confirmSpy = vi.spyOn(window, 'confirm');
@@ -385,7 +385,7 @@ describe('Bolt 12: QuizPlayPage study history & resume', () => {
       shuffleChoices: false,
       questionIds: [q1, q2],
       choicesOrder: { [q1]: [1, 2], [q2]: [1, 2, 3] },
-      answers: { [q1]: 1, [q2]: 1 },
+      answers: { [q1]: [1], [q2]: [1] },
       currentIndex: 2,
     });
     const ue = userEvent.setup();
@@ -473,7 +473,7 @@ describe('Bolt 12: QuizPlayPage study history & resume', () => {
           choice2: '✕',
           choice3: null,
           choice4: null,
-          answer: 1,
+          correctAnswers: [1],
           explanation: null,
         },
       ],

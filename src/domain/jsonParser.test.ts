@@ -122,7 +122,7 @@ describe('Bolt 14: jsonParser & text import', () => {
           choice2: 'B',
           choice3: 'C',
           choice4: 'D',
-          answer: 4,
+          correctAnswers: [4],
           explanation: '解説です',
         },
         {
@@ -131,7 +131,7 @@ describe('Bolt 14: jsonParser & text import', () => {
           choice2: 'いいえ',
           choice3: null,
           choice4: null,
-          answer: 1,
+          correctAnswers: [1],
           explanation: null,
         },
         {
@@ -140,7 +140,7 @@ describe('Bolt 14: jsonParser & text import', () => {
           choice2: 'Y',
           choice3: 'Z',
           choice4: null,
-          answer: 3,
+          correctAnswers: [3],
           explanation: null,
         },
       ]);
@@ -354,5 +354,55 @@ describe('Bolt 14: jsonParser & text import', () => {
       expect(res.questions).toEqual([]);
       expect(res.errors[0].message).toContain('500,000');
     });
+  });
+});
+
+describe('Bolt 19: multiple correct answers in JSON', () => {
+  const base = { question: 'Q', choice1: 'A', choice2: 'B', choice3: 'C', choice4: 'D' };
+
+  it('accepts an array, an array of strings, or a comma-separated string', () => {
+    const result = parseAndValidateJson(
+      JSON.stringify([
+        { ...base, answer: [1, 3] },
+        { ...base, answer: ['4', '2'] },
+        { ...base, answer: '2,3' },
+        { ...base, answer: [2] },
+      ]),
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.questions.map((q) => q.correctAnswers)).toEqual([[1, 3], [2, 4], [2, 3], [2]]);
+  });
+
+  it('reports invalid arrays with the question number', () => {
+    const result = parseAndValidateJson(
+      JSON.stringify([
+        { ...base, answer: [1, 5] },
+        { ...base, answer: [1, 1] },
+        { ...base, answer: [] },
+        { ...base, answer: [1, null] },
+        { ...base, answer: [[1, 3]] },
+        { ...base, answer: 13 },
+        { ...base, choice4: null, answer: [1, 4] },
+      ]),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.errors.map((e) => [e.row, e.field])).toEqual(
+      [1, 2, 3, 4, 5, 6, 7].map((row) => [row, 'answer']),
+    );
+    expect(result.errors[1].message).toContain('重複');
+    expect(result.errors[2].message).toContain('必須');
+    expect(result.errors[6].message).toContain('選択肢4が空欄です');
+  });
+
+  it('imports pasted text in both JSON and CSV code blocks', () => {
+    const json = parseQuizTextInput(
+      ['作成しました。', '```json', JSON.stringify({ title: 'T', questions: [{ ...base, answer: [2, 4] }] }), '```'].join('\n'),
+    );
+    expect(json.questions[0].correctAnswers).toEqual([2, 4]);
+
+    const csv = parseQuizTextInput(
+      ['```csv', 'question,choice1,choice2,choice3,choice4,answer,explanation', 'Q,A,B,C,D,"2,4",', '```'].join('\n'),
+    );
+    expect(csv.questions[0].correctAnswers).toEqual([2, 4]);
   });
 });

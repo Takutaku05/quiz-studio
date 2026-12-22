@@ -37,7 +37,7 @@ describe('xlsxParser', () => {
         choice2: '1',
         choice3: null,
         choice4: null,
-        answer: 2,
+        correctAnswers: [2],
         explanation: '数値セルのテスト',
       },
       {
@@ -46,7 +46,7 @@ describe('xlsxParser', () => {
         choice2: 'FALSE',
         choice3: null,
         choice4: null,
-        answer: 1,
+        correctAnswers: [1],
         explanation: null,
       },
       {
@@ -55,10 +55,30 @@ describe('xlsxParser', () => {
         choice2: '2026-02-01',
         choice3: null,
         choice4: null,
-        answer: 1,
+        correctAnswers: [1],
         explanation: null,
       },
     ]);
+  });
+
+  it('reads comma-separated answers from text cells and rejects values a spreadsheet turned into numbers', async () => {
+    const header = ['question', 'choice1', 'choice2', 'choice3', 'choice4', 'answer', 'explanation'];
+    const valid = await parseQuizUploadFile(
+      await buildXlsxFile([
+        { sheet: 'Quiz', data: [header, ['Q1', 'A', 'B', 'C', 'D', '1,3', null], ['Q2', 'A', 'B', 'C', 'D', '2', null]] },
+      ]),
+    );
+    expect(valid.errors).toEqual([]);
+    expect(valid.questions.map((q) => q.correctAnswers)).toEqual([[1, 3], [2]]);
+
+    // "1,3" typed into a General cell may become 13 (thousands separator) or 1.3 (decimal comma).
+    const converted = await parseQuizUploadFile(
+      await buildXlsxFile([
+        { sheet: 'Quiz', data: [header, ['Q1', 'A', 'B', 'C', 'D', 13, null], ['Q2', 'A', 'B', 'C', 'D', 1.3, null]] },
+      ]),
+    );
+    expect(converted.ok).toBe(false);
+    expect(converted.errors.map((e) => [e.row, e.field])).toEqual([[2, 'answer'], [3, 'answer']]);
   });
 
   it('skips completely blank rows while preserving exact 1-based Excel row numbers for errors', async () => {
@@ -181,7 +201,7 @@ describe('xlsxParser', () => {
         choice2: '大阪',
         choice3: null,
         choice4: null,
-        answer: 1,
+        correctAnswers: [1],
         explanation: '東京です',
       },
     ]);
@@ -197,7 +217,7 @@ describe('xlsxParser', () => {
     expect(arrayResult.ok).toBe(true);
     expect(arrayResult.sourceType).toBe('json');
     expect(arrayResult.suggestedTitle).toBeNull();
-    expect(arrayResult.questions[0].answer).toBe(2);
+    expect(arrayResult.questions[0].correctAnswers).toEqual([2]);
 
     const brokenJsonFile = new File(['{invalid json'], 'broken.json', {
       type: 'application/json',

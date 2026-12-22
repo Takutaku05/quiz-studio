@@ -17,7 +17,7 @@ function question(id: string, orderIndex: number): Question {
     choice2: 'B',
     choice3: null,
     choice4: null,
-    answer: 1,
+    correctAnswers: [1],
     explanation: null,
   };
 }

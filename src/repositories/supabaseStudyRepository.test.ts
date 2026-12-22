@@ -32,7 +32,7 @@ const sessionRow = {
   shuffle_choices: true,
   question_ids: ['q2', 'q1'],
   choices_order: { q1: [2, 1], q2: [3, 1, 2] },
-  answers: { q2: 1 },
+  answers: { q2: [1], q1: [2, 1] },
   current_index: 1,
   updated_at: '2026-11-18T00:00:00Z',
 };
@@ -45,7 +45,7 @@ const expectedSession = {
   shuffleChoices: true,
   questionIds: ['q2', 'q1'],
   choicesOrder: { q1: [2, 1], q2: [3, 1, 2] },
-  answers: { q2: 1 },
+  answers: { q2: [1], q1: [1, 2] },
   currentIndex: 1,
   updatedAt: '2026-11-18T00:00:00Z',
 };
@@ -136,6 +136,12 @@ describe('Bolt 10: SupabaseStudyRepository', () => {
     ).resolves.toEqual([expectedSession]);
   });
 
+  it('reads answers saved as a single number before multiple answers were supported', async () => {
+    const { builder } = queryBuilder({ data: { ...sessionRow, answers: { q2: 1 } } });
+    const session = await new SupabaseStudyRepository(clientWith(builder)).getSession('u1', 'quiz-1');
+    expect(session?.answers).toEqual({ q2: [1] });
+  });
+
   it('treats a missing session or an invalid UUID as no session', async () => {
     await expect(
       new SupabaseStudyRepository(clientWith(queryBuilder({ data: null }).builder)).getSession('u1', 'quiz-1'),
@@ -164,7 +170,7 @@ describe('Bolt 10: SupabaseStudyRepository', () => {
       shuffle_choices: true,
       question_ids: ['q2', 'q1'],
       choices_order: { q1: [2, 1], q2: [3, 1, 2] },
-      answers: { q2: 1 },
+      answers: { q2: [1], q1: [1, 2] },
       current_index: 1,
     });
     expect(call?.[1][1]).toEqual({ onConflict: 'user_id,quiz_id' });

@@ -14,6 +14,11 @@ describe('Bolt 14: chatgptPrompt', () => {
     expect(CHATGPT_PROJECT_PROMPT).toContain('1〜4');
   });
 
+  it('explains how to write multiple correct answers in JSON and CSV', () => {
+    expect(CHATGPT_PROJECT_PROMPT).toContain('[1, 3]');
+    expect(CHATGPT_PROJECT_PROMPT).toContain('"1,3"');
+  });
+
   it('has a valid JSON example structure inside the prompt template', () => {
     // Verify that the JSON schema example inside the prompt uses valid field names
     const match = CHATGPT_PROJECT_PROMPT.match(/(\{\s*"title"[\s\S]*?"questions":\s*\[[\s\S]*?\]\s*\})/);
