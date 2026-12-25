@@ -75,7 +75,7 @@ describe('OAuth client token', () => {
     expect(await rows(OWNER_VIA_APP, 'select id from public.questions')).toEqual([]);
   });
 
-  it('cannot change or delete quizzes and questions', async () => {
+  it('cannot delete a quiz, or change the tables directly', async () => {
     const quizId = await createQuiz(OWNER);
 
     for (const sql of [
@@ -222,6 +222,8 @@ describe('access added later', () => {
     expect(bypassing.map((row) => row.name)).toEqual([
       'get_shared_quiz_summary',
       'import_shared_quiz',
+      // 本人の問題集だけを編集できることは quizUpdate.test.ts で確かめている
+      'update_quiz',
     ]);
   });
 });

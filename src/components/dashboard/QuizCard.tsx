@@ -1,4 +1,4 @@
-import { Play, Share2, Trash2 } from 'lucide-react';
+import { Pencil, Play, Share2, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { QuizSession, QuizSummary, QuizWeakSummary } from '../../domain/types';
 import { QuizStudyBadges } from '../QuizStudyBadges';
@@ -7,7 +7,7 @@ interface QuizCardProps {
   quiz: QuizSummary;
   session: QuizSession | null;
   weakSummary: QuizWeakSummary | null;
-  /** 削除してよいか確認中（「共有」「削除」の代わりに「削除を確定」「戻る」を出す） */
+  /** 削除してよいか確認中（「編集」「共有」「削除」の代わりに「削除を確定」「戻る」を出す） */
   isConfirmingDelete: boolean;
   deleting: boolean;
   onShare: () => void;
@@ -42,17 +42,17 @@ export function QuizCard({
         <QuizStudyBadges session={session} weakSummary={weakSummary} />
       </div>
 
-      <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+      <div className="space-y-2 pt-3 border-t border-slate-100">
         <Link
           to={`/quiz/${quiz.id}`}
-          className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors"
+          className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors"
         >
           <Play className="w-4 h-4" />
           <span>プレイ</span>
         </Link>
 
         {isConfirmingDelete ? (
-          <div className="flex items-center gap-1.5">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               // Not `disabled`: that would drop keyboard focus, which a retry needs.
@@ -71,12 +71,19 @@ export function QuizCard({
             </button>
           </div>
         ) : (
-          <>
+          <div className="grid grid-cols-3 gap-2">
+            <Link
+              to={`/quiz/${quiz.id}/edit`}
+              className="inline-flex items-center justify-center gap-1 px-2 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:text-indigo-700 hover:border-indigo-200 hover:bg-indigo-50 text-sm transition-colors"
+            >
+              <Pencil className="w-4 h-4" />
+              <span>編集</span>
+            </Link>
             <button
               type="button"
               onClick={onShare}
               aria-label="共有"
-              className="inline-flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:text-indigo-700 hover:border-indigo-200 hover:bg-indigo-50 text-sm transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 px-2 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:text-indigo-700 hover:border-indigo-200 hover:bg-indigo-50 text-sm transition-colors cursor-pointer"
             >
               <Share2 className="w-4 h-4" />
               <span>共有</span>
@@ -85,12 +92,12 @@ export function QuizCard({
               type="button"
               onClick={onRequestDelete}
               aria-label="削除"
-              className="inline-flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 text-sm transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 px-2 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 text-sm transition-colors cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
               <span>削除</span>
             </button>
-          </>
+          </div>
         )}
       </div>
     </article>

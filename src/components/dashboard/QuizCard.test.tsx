@@ -40,6 +40,7 @@ describe('QuizCard', () => {
     expect(screen.getByText('作成日: 2026/1/2')).toBeInTheDocument();
     expect(screen.getByText('苦手（正答率60%以下）: 2問')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'プレイ' })).toHaveAttribute('href', '/quiz/q1');
+    expect(screen.getByRole('link', { name: '編集' })).toHaveAttribute('href', '/quiz/q1/edit');
   });
 
   it('offers sharing and deleting', async () => {
@@ -57,6 +58,7 @@ describe('QuizCard', () => {
     const user = userEvent.setup();
     const handlers = await renderCard({ isConfirmingDelete: true });
     expect(screen.queryByRole('button', { name: '共有' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '編集' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '戻る' }));
     expect(handlers.onCancelDelete).toHaveBeenCalledTimes(1);

@@ -22,7 +22,21 @@ export interface Quiz {
   userId: string;
   title: string;
   createdAt: string;
+  /** 編集するたびに1つ増える。古い内容をもとにした編集で上書きしないために使う */
+  version: number;
   questions: Question[];
+}
+
+/** 保存済みの問題集への変更。変えた問題だけを持つ（docs/requirements-quiz-edit.md）。 */
+export interface QuizUpdate {
+  /** 編集のもとにした `Quiz.version` */
+  expectedVersion: number;
+  /** 省略すると変えない */
+  title?: string;
+  updated: Array<ParsedQuestion & { id: string }>;
+  /** 末尾に追加する問題 */
+  added: ParsedQuestion[];
+  deletedIds: string[];
 }
 
 /** ダッシュボード一覧用の問題集の要約（問題本文を含まない）。 */

@@ -5,6 +5,7 @@ import { resolvePostAuthRedirect } from './lib/shareRedirect';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { OAuthConsentPage } from './pages/OAuthConsentPage';
+import { QuizEditPage } from './pages/QuizEditPage';
 import { QuizPlayPage } from './pages/QuizPlayPage';
 import { ShareImportPage } from './pages/ShareImportPage';
 
@@ -65,6 +66,14 @@ export function AppRoutes() {
         element={
           <ProtectedRoute>
             <QuizPlayPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/quiz/:quizId/edit"
+        element={
+          <ProtectedRoute>
+            <QuizEditPage />
           </ProtectedRoute>
         }
       />

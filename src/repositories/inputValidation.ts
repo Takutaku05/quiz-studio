@@ -1,3 +1,4 @@
+import { BLANK_TITLE_MESSAGE } from '../domain/quizEdit';
 import type { CreateQuizInput } from './types';
 
 // Input checks shared by the Supabase and localStorage repositories.
@@ -19,12 +20,18 @@ export function validateSignUpInput(email: string, password: string): string {
   return normalizedEmail;
 }
 
+/** Throws a Japanese message when the title is blank; otherwise returns the trimmed title. */
+export function validateQuizTitle(title: string): string {
+  const trimmed = title.trim();
+  if (!trimmed) {
+    throw new Error(BLANK_TITLE_MESSAGE);
+  }
+  return trimmed;
+}
+
 /** Throws a Japanese message when the input is invalid; otherwise returns the trimmed title. */
 export function validateQuizInput(input: CreateQuizInput): string {
-  const title = input.title.trim();
-  if (!title) {
-    throw new Error('問題集タイトルを入力してください。');
-  }
+  const title = validateQuizTitle(input.title);
   if (input.questions.length === 0) {
     throw new Error('問題が1問も含まれていません。');
   }

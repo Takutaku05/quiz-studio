@@ -1,3 +1,4 @@
+import { NO_QUESTIONS_LEFT_MESSAGE } from '../domain/quizEdit';
 import type {
   AnswerNumber,
   ImportSharedQuizResult,
@@ -6,11 +7,18 @@ import type {
   Quiz,
   QuizShare,
   QuizSummary,
+  QuizUpdate,
   SharedQuizSummary,
   User,
 } from '../domain/types';
-import { normalizeEmail, validateQuizInput, validateSignUpInput } from './inputValidation';
-import { purgeLocalStudyData } from './localStudyRepository';
+import {
+  normalizeEmail,
+  validateQuizInput,
+  validateQuizTitle,
+  validateSignUpInput,
+} from './inputValidation';
+import { purgeLocalQuestionStats, purgeLocalStudyData } from './localStudyRepository';
+import { QuizUpdateError } from './quizUpdateError';
 import type { AuthRepository, CreateQuizInput, QuizRepository } from './types';
 
 const STORAGE_KEYS = {
@@ -79,7 +87,11 @@ type StoredQuestion = Omit<Question, 'correctAnswers'> & {
   answer?: AnswerNumber;
 };
 
-type StoredQuiz = Omit<Quiz, 'questions'> & { questions: StoredQuestion[] };
+/** Issue #88 より前に保存された問題集には `version` が無い。 */
+type StoredQuiz = Omit<Quiz, 'questions' | 'version'> & {
+  questions: StoredQuestion[];
+  version?: number;
+};
 
 function toQuestion({ answer, correctAnswers, ...rest }: StoredQuestion): Question {
   return { ...rest, correctAnswers: correctAnswers ?? (answer === undefined ? [] : [answer]) };
@@ -88,6 +100,7 @@ function toQuestion({ answer, correctAnswers, ...rest }: StoredQuestion): Questi
 function readQuizzes(): Quiz[] {
   return readJson<StoredQuiz[]>(STORAGE_KEYS.QUIZZES, []).map((quiz) => ({
     ...quiz,
+    version: quiz.version ?? 1,
     questions: quiz.questions.map(toQuestion),
   }));
 }
@@ -238,12 +251,51 @@ export class LocalQuizRepository implements QuizRepository {
       userId,
       title,
       createdAt: new Date().toISOString(),
+      version: 1,
       questions,
     };
 
     const quizzes = readQuizzes();
     writeJson(STORAGE_KEYS.QUIZZES, [...quizzes, newQuiz]);
     return newQuiz;
+  }
+
+  async update(quizId: string, userId: string, update: QuizUpdate): Promise<number> {
+    const quizzes = readQuizzes();
+    const quiz = quizzes.find((q) => q.id === quizId && q.userId === userId);
+    if (!quiz) throw new QuizUpdateError('not_found');
+    if (quiz.version !== update.expectedVersion) throw new QuizUpdateError('conflict');
+    const title = update.title === undefined ? quiz.title : validateQuizTitle(update.title);
+
+    const kept = quiz.questions.filter((q) => !update.deletedIds.includes(q.id));
+    const changes = new Map(update.updated.map((q) => [q.id, q]));
+    if (
+      kept.length !== quiz.questions.length - update.deletedIds.length ||
+      changes.size !== update.updated.length ||
+      update.updated.some(({ id }) => !kept.some((q) => q.id === id))
+    ) {
+      throw new QuizUpdateError('invalid', '変更する問題が見つかりません。');
+    }
+
+    const nextOrderIndex = Math.max(-1, ...kept.map((q) => q.orderIndex)) + 1;
+    const questions: Question[] = [
+      ...kept.map((q) => ({ ...q, ...changes.get(q.id) })),
+      ...update.added.map((q, index) => ({
+        ...q,
+        id: generateId(),
+        quizId,
+        orderIndex: nextOrderIndex + index,
+      })),
+    ];
+    if (questions.length === 0) throw new QuizUpdateError('invalid', NO_QUESTIONS_LEFT_MESSAGE);
+
+    const next: Quiz = { ...quiz, title, version: quiz.version + 1, questions };
+    writeJson(
+      STORAGE_KEYS.QUIZZES,
+      quizzes.map((q) => (q.id === quizId ? next : q)),
+    );
+    purgeLocalQuestionStats(update.deletedIds);
+    return next.version;
   }
 
   async delete(quizId: string, userId: string): Promise<boolean> {

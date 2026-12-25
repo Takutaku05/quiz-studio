@@ -18,6 +18,11 @@ function getKeySet(issuer: string) {
   return keySet;
 }
 
+/** `verifySupabaseToken` で確かめたトークンの、本人の ID。 */
+export function getUserId(authInfo: AuthInfo): string {
+  return authInfo.extra?.userId as string;
+}
+
 /** 公開鍵を取得できなかったときのエラー。トークンの誤りではないため、再ログインでは直らない。 */
 function isKeyFetchError(error: unknown): boolean {
   return (
@@ -49,6 +54,7 @@ export async function verifySupabaseToken(token: string, supabaseUrl: string): P
       clientId: payload.client_id,
       scopes: [],
       expiresAt: payload.exp,
+      extra: { userId: payload.sub },
     };
   } catch (error) {
     if (isKeyFetchError(error)) {

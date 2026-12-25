@@ -76,8 +76,13 @@ describe('OAuthConsentPage', () => {
         screen.getByText(`自分で ${clientName} から連携を始めた場合だけ許可してください。`),
       ).toBeInTheDocument();
       expect(screen.getByText('learner@example.com')).toBeInTheDocument();
-      expect(screen.getByRole('list', { name: '許可すること' })).toHaveTextContent('問題集を追加する');
-      expect(screen.getByRole('list', { name: 'できないこと' })).toHaveTextContent('削除');
+      const allowed = screen.getByRole('list', { name: '許可すること' });
+      expect(allowed).toHaveTextContent('問題集を追加する');
+      expect(allowed).toHaveTextContent('問題集を編集する');
+      expect(allowed).toHaveTextContent('削除した問題の学習履歴も消えます');
+      const denied = screen.getByRole('list', { name: 'できないこと' });
+      expect(denied).toHaveTextContent('問題集ごとの削除');
+      expect(denied).not.toHaveTextContent('変更・削除');
       expect(redirectToExternal).not.toHaveBeenCalled();
     },
   );
