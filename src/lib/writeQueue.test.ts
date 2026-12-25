@@ -26,7 +26,7 @@ describe('WriteQueue', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
-    queue = new WriteQueue([500, 1500]);
+    queue = new WriteQueue({ retryDelaysMs: [500, 1500], timeoutMs: 15_000 });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -78,6 +78,73 @@ describe('WriteQueue', () => {
 
       await expect(queue.enqueue('a', write)).resolves.toBe('failed');
       expect(write).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('time limit', () => {
+    /** 応答が返らない通信。中断されたときだけ失敗する。 */
+    function hangingWrite() {
+      const signals: AbortSignal[] = [];
+      const write = vi.fn(
+        (signal: AbortSignal) =>
+          new Promise<void>((_resolve, reject) => {
+            signals.push(signal);
+            signal.addEventListener('abort', () => reject(new Error('AbortError')));
+          }),
+      );
+      return { write, signals };
+    }
+
+    it('aborts a write that gets no response, then retries it', async () => {
+      const { write, signals } = hangingWrite();
+      const outcome = observe(queue.enqueue('a', write));
+
+      await advance(14_999);
+      expect(signals[0].aborted).toBe(false);
+      await advance(1);
+      expect(signals[0].aborted).toBe(true);
+      expect(write).toHaveBeenCalledTimes(1);
+
+      write.mockResolvedValueOnce(undefined);
+      await advance(500);
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(outcome.value).toBe('saved');
+    });
+
+    it('gives each attempt its own time limit and reports the failure in the end', async () => {
+      const { write, signals } = hangingWrite();
+      const outcome = observe(queue.enqueue('a', write));
+
+      await advance(15_000 + 500 + 15_000 + 1500 + 14_999);
+      expect(signals.map((signal) => signal.aborted)).toEqual([true, true, false]);
+      expect(outcome.value).toBeUndefined();
+      await advance(1);
+      expect(outcome.value).toBe('failed');
+    });
+
+    it('moves on to the newer write even if the hanging one ignores the abort', async () => {
+      const stuck = deferredWrite();
+      const newer = vi.fn().mockResolvedValue(undefined);
+      const running = observe(queue.enqueue('a', stuck.write, { overwrites: true }));
+      await advance(0);
+      const next = observe(queue.enqueue('a', newer, { overwrites: true }));
+
+      await advance(14_999);
+      expect(newer).not.toHaveBeenCalled();
+      await advance(1);
+      expect(stuck.write).toHaveBeenCalledTimes(1);
+      expect(running.value).toBe('superseded');
+      expect(next.value).toBe('saved');
+    });
+
+    it('does not abort a write that has finished', async () => {
+      let signal: AbortSignal | undefined;
+      await queue.enqueue('a', async (received) => {
+        signal = received;
+      });
+
+      await advance(60_000);
+      expect(signal?.aborted).toBe(false);
     });
   });
 

@@ -1,4 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { PermanentWriteError } from '../lib/writeQueue';
 import { SupabaseStudyRepository } from './supabaseStudyRepository';
@@ -107,6 +107,44 @@ describe('Bolt 10: SupabaseStudyRepository', () => {
       const error = await save().catch((reason: unknown) => reason);
       expect(error).toHaveProperty('message', 'save failed');
       expect(error instanceof PermanentWriteError).toBe(permanent);
+    }
+  });
+
+  it('aborts the request itself when a save is cancelled, and leaves the failure retryable', async () => {
+    const fetchSpy = vi.fn(
+      (_input: unknown, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('The operation was aborted.', 'AbortError')),
+          );
+        }),
+    );
+    // The real client, so that the signal is known to reach fetch.
+    const client = createClient('http://supabase.test', 'test-key', {
+      global: { fetch: fetchSpy as typeof fetch },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const repo = new SupabaseStudyRepository(client);
+    const { updatedAt: _updatedAt, ...session } = expectedSession;
+    const saves = [
+      (signal: AbortSignal) =>
+        repo.recordAnswer('u1', { quizId: 'quiz-1', questionId: 'q1', isCorrect: true }, signal),
+      (signal: AbortSignal) =>
+        repo.saveSession('u1', session as Parameters<typeof repo.saveSession>[1], signal),
+      (signal: AbortSignal) => repo.deleteSession('u1', 'quiz-1', signal),
+    ];
+
+    for (const save of saves) {
+      fetchSpy.mockClear();
+      const controller = new AbortController();
+      const failure = save(controller.signal).catch((reason: unknown) => reason);
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+      controller.abort();
+
+      const error = await failure;
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(PermanentWriteError);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
     }
   });
 

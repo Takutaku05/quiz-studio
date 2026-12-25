@@ -96,7 +96,7 @@ vi.spyOn(repositories.quizRepository, 'create').mockRejectedValue(new Error('通
 ```tsx
 vi.mock('../lib/studyWriteQueue', async () => {
   const { WriteQueue } = await import('../lib/writeQueue');
-  return { studyWriteQueue: new WriteQueue([0, 0]) };
+  return { studyWriteQueue: new WriteQueue({ retryDelaysMs: [0, 0], timeoutMs: 15_000 }) };
 });
 ```
 

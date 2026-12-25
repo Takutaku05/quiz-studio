@@ -17,7 +17,7 @@ import { QuizPlayPage } from './QuizPlayPage';
 // Retries without the real waiting time. The delays are covered by writeQueue.test.ts.
 vi.mock('../lib/studyWriteQueue', async () => {
   const { WriteQueue } = await import('../lib/writeQueue');
-  return { studyWriteQueue: new WriteQueue([0, 0]) };
+  return { studyWriteQueue: new WriteQueue({ retryDelaysMs: [0, 0], timeoutMs: 15_000 }) };
 });
 
 const WARNING = '学習記録を保存できませんでした';
@@ -227,6 +227,30 @@ describe('QuizPlayPage: retrying failed saves', () => {
 
     await waitFor(async () => expect(await attempts()).toEqual([1]));
     await waitFor(async () => expect(await session()).toMatchObject({ currentIndex: 1 }));
+  });
+
+  it('saves the progress of a reopened quiz although an earlier save got no response', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { repositories, studyRepository, quiz, user, session } = await createFixture();
+      const saveSession = vi
+        .spyOn(studyRepository, 'saveSession')
+        .mockImplementationOnce(() => new Promise<void>(() => {}));
+      renderPlay(repositories, quiz, [quiz]);
+      await start(user);
+      await user.click(screen.getByRole('link', { name: '一覧へ移動' }));
+      await user.click(screen.getByRole('link', { name: '首都の問題集へ移動' }));
+      await user.click(await screen.findByLabelText(/テストモード/));
+      await start(user);
+
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+
+      expect(await session()).toMatchObject({ mode: 'test', currentIndex: 0 });
+      expect(saveSession).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never overwrites the progress of a reopened quiz with an older save', async () => {

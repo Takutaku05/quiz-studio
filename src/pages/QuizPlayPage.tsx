@@ -43,6 +43,7 @@ import type {
 import { createAnswerId } from '../lib/answerId';
 import { studyWriteQueue } from '../lib/studyWriteQueue';
 import { useSaveWarning } from '../lib/useSaveWarning';
+import type { Write } from '../lib/writeQueue';
 
 type PlayPhase = 'setup' | 'playing' | 'result';
 
@@ -57,7 +58,7 @@ interface ActiveSessionSettings {
  * Saving progress always replaces the whole session (and finishing deletes it), so only the
  * newest write per quiz matters: older ones are dropped instead of being retried.
  */
-function enqueueSessionWrite(userId: string, quizId: string, write: () => Promise<void>) {
+function enqueueSessionWrite(userId: string, quizId: string, write: Write) {
   return studyWriteQueue.enqueue(`session:${userId}:${quizId}`, write, { overwrites: true });
 }
 
@@ -179,8 +180,8 @@ export function QuizPlayPage() {
       let resumable = loadedSession;
       if (found && loadedSession && !restorePreparedQuestions(found.questions, loadedSession)) {
         resumable = null;
-        void enqueueSessionWrite(userId, quizId, () =>
-          studyRepository.deleteSession(userId, quizId),
+        void enqueueSessionWrite(userId, quizId, (signal) =>
+          studyRepository.deleteSession(userId, quizId, signal),
         );
       }
       setQuiz(found);
@@ -208,14 +209,18 @@ export function QuizPlayPage() {
     if (!userId || !quiz) return;
     const quizIdToSave = quiz.id;
     trackSave(
-      enqueueSessionWrite(userId, quizIdToSave, () =>
-        studyRepository.saveSession(userId, {
-          quizId: quizIdToSave,
-          ...settings,
-          ...toSessionSnapshot(prepared),
-          answers: nextAnswers,
-          currentIndex: nextIndex,
-        }),
+      enqueueSessionWrite(userId, quizIdToSave, (signal) =>
+        studyRepository.saveSession(
+          userId,
+          {
+            quizId: quizIdToSave,
+            ...settings,
+            ...toSessionSnapshot(prepared),
+            answers: nextAnswers,
+            currentIndex: nextIndex,
+          },
+          signal,
+        ),
       ),
     );
   };
@@ -226,13 +231,12 @@ export function QuizPlayPage() {
     // although its response got lost is not counted twice.
     const answerId = createAnswerId();
     trackSave(
-      studyWriteQueue.enqueue(`answer:${userId}:${question.id}`, () =>
-        studyRepository.recordAnswer(userId, {
-          quizId: question.quizId,
-          questionId: question.id,
-          isCorrect,
-          answerId,
-        }),
+      studyWriteQueue.enqueue(`answer:${userId}:${question.id}`, (signal) =>
+        studyRepository.recordAnswer(
+          userId,
+          { quizId: question.quizId, questionId: question.id, isCorrect, answerId },
+          signal,
+        ),
       ),
     );
   };
@@ -242,8 +246,8 @@ export function QuizPlayPage() {
     if (!userId || !quiz) return;
     const quizIdToDelete = quiz.id;
     trackSave(
-      enqueueSessionWrite(userId, quizIdToDelete, () =>
-        studyRepository.deleteSession(userId, quizIdToDelete),
+      enqueueSessionWrite(userId, quizIdToDelete, (signal) =>
+        studyRepository.deleteSession(userId, quizIdToDelete, signal),
       ),
     );
   };

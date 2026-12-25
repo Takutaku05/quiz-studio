@@ -62,8 +62,9 @@ export interface RecordAnswerInput {
   answerId?: string;
 }
 
+/** 保存系のメソッドの `signal` を中断すると、通信をやめて失敗にする。localStorage 版はすぐ終わるため使わない。 */
 export interface StudyRepository {
-  recordAnswer(userId: string, input: RecordAnswerInput): Promise<void>;
+  recordAnswer(userId: string, input: RecordAnswerInput, signal?: AbortSignal): Promise<void>;
   /** その問題集の本人の成績を返す */
   listStats(userId: string, quizId: string): Promise<QuestionStat[]>;
   /**
@@ -74,6 +75,6 @@ export interface StudyRepository {
   getSession(userId: string, quizId: string): Promise<QuizSession | null>;
   listSessions(userId: string): Promise<QuizSession[]>;
   /** (userId, quizId) ごとに1件。既存のセッションは確認なしで上書きする */
-  saveSession(userId: string, session: SaveQuizSessionInput): Promise<void>;
-  deleteSession(userId: string, quizId: string): Promise<void>;
+  saveSession(userId: string, session: SaveQuizSessionInput, signal?: AbortSignal): Promise<void>;
+  deleteSession(userId: string, quizId: string, signal?: AbortSignal): Promise<void>;
 }

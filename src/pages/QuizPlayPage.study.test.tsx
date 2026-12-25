@@ -11,7 +11,7 @@ import { QuizPlayPage } from './QuizPlayPage';
 // Retries without the real waiting time. The delays are covered by writeQueue.test.ts.
 vi.mock('../lib/studyWriteQueue', async () => {
   const { WriteQueue } = await import('../lib/writeQueue');
-  return { studyWriteQueue: new WriteQueue([0, 0]) };
+  return { studyWriteQueue: new WriteQueue({ retryDelaysMs: [0, 0], timeoutMs: 15_000 }) };
 });
 
 async function createFixture(studyRepo = new LocalStudyRepository()) {
