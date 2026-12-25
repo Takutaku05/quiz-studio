@@ -11,5 +11,25 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     css: false,
     exclude: [...configDefaults.exclude, '**/.claude/**'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html'],
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: [
+        'src/**/*.test.{ts,tsx}',
+        'src/test/**',
+        'src/**/*.d.ts',
+        // 型だけのファイルと、起動処理だけのファイル
+        'src/**/types.ts',
+        'src/main.tsx',
+      ],
+      // 実測値を少し下回る値。下回ると CI が失敗する（docs/testing.md）
+      thresholds: {
+        statements: 94,
+        branches: 87,
+        functions: 93,
+        lines: 94,
+      },
+    },
   },
 });
