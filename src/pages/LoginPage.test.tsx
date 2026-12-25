@@ -1,27 +1,16 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppProvider } from '../context/AppContext';
-import { LocalAuthRepository, LocalQuizRepository } from '../repositories/localStorageRepositories';
 import { EmailConfirmationRequiredError } from '../repositories/supabaseRepositories';
-import type { AuthRepository } from '../repositories/types';
+import { buildQuestion } from '../test/fixtures';
+import { renderRoutes } from '../test/renderWithApp';
+import { createTestRepositories, seedQuiz, signUpUser } from '../test/repositories';
 import { LoginPage } from './LoginPage';
 
-function renderLogin(
-  initialEntries = ['/login'],
-  authRepository: AuthRepository = new LocalAuthRepository(),
-) {
-  const quizRepository = new LocalQuizRepository();
-  return render(
-    <AppProvider authRepository={authRepository} quizRepository={quizRepository}>
-      <MemoryRouter initialEntries={initialEntries}>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/" element={<div>Dashboard Home</div>} />
-        </Routes>
-      </MemoryRouter>
-    </AppProvider>,
+function renderLogin(repositories = createTestRepositories()) {
+  return renderRoutes(
+    { '/login': <LoginPage />, '/': <div>Dashboard Home</div> },
+    { repositories, initialEntries: ['/login'] },
   );
 }
 
@@ -60,37 +49,27 @@ describe('Bolt 04 & 06: LoginPage', () => {
 
   it('triggers signInWithGoogle and displays errors if Google login fails', async () => {
     const user = userEvent.setup();
-    const baseRepo = new LocalAuthRepository();
-    const mockAuthRepo: AuthRepository = {
-      getCurrentUser: () => baseRepo.getCurrentUser(),
-      signUp: (e, p) => baseRepo.signUp(e, p),
-      signIn: (e, p) => baseRepo.signIn(e, p),
-      signOut: () => baseRepo.signOut(),
-      signInWithGoogle: vi.fn().mockRejectedValueOnce(new Error('Google認証に失敗しました。')),
-    };
+    const repositories = createTestRepositories();
+    const signInWithGoogle = vi
+      .spyOn(repositories.authRepository, 'signInWithGoogle')
+      .mockRejectedValueOnce(new Error('Google認証に失敗しました。'));
 
-    renderLogin(['/login'], mockAuthRepo);
+    renderLogin(repositories);
 
     const googleButton = await screen.findByRole('button', { name: /Googleでログイン/ });
     await user.click(googleButton);
 
-    expect(mockAuthRepo.signInWithGoogle).toHaveBeenCalledTimes(1);
+    expect(signInWithGoogle).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('Google認証に失敗しました。')).toBeInTheDocument();
   });
 
   it('re-enables login buttons when the page is restored from bfcache during Google redirect', async () => {
     const user = userEvent.setup();
-    const baseRepo = new LocalAuthRepository();
-    const mockAuthRepo: AuthRepository = {
-      getCurrentUser: () => baseRepo.getCurrentUser(),
-      signUp: (e, p) => baseRepo.signUp(e, p),
-      signIn: (e, p) => baseRepo.signIn(e, p),
-      signOut: () => baseRepo.signOut(),
-      // 成功時はリダイレクトされる想定のため pendingMethod は解除されない
-      signInWithGoogle: vi.fn().mockResolvedValue(undefined),
-    };
+    const repositories = createTestRepositories();
+    // 成功時はリダイレクトされる想定のため pendingMethod は解除されない
+    vi.spyOn(repositories.authRepository, 'signInWithGoogle').mockResolvedValue(undefined);
 
-    renderLogin(['/login'], mockAuthRepo);
+    renderLogin(repositories);
 
     await user.click(await screen.findByRole('button', { name: /Googleでログイン/ }));
     expect(
@@ -119,7 +98,7 @@ describe('Bolt 04 & 06: LoginPage', () => {
       '',
       '/login?error=access_denied&error_description=User+denied+access',
     );
-    renderLogin(['/login']);
+    renderLogin();
 
     expect(
       await screen.findByText('Googleログインがキャンセルされました。'),
@@ -129,22 +108,17 @@ describe('Bolt 04 & 06: LoginPage', () => {
 
   it('signs in with passkey in signin mode and hides passkey button in signup mode', async () => {
     const user = userEvent.setup();
-    const baseRepo = new LocalAuthRepository();
-    const mockAuthRepo: AuthRepository = {
-      getCurrentUser: () => baseRepo.getCurrentUser(),
-      signUp: (e, p) => baseRepo.signUp(e, p),
-      signIn: (e, p) => baseRepo.signIn(e, p),
-      signInWithGoogle: () => baseRepo.signInWithGoogle(),
-      signOut: () => baseRepo.signOut(),
-      isPasskeySupported: () => true,
-      signInWithPasskey: vi.fn().mockResolvedValue({
+    const repositories = createTestRepositories();
+    vi.spyOn(repositories.authRepository, 'isPasskeySupported').mockReturnValue(true);
+    const signInWithPasskey = vi
+      .spyOn(repositories.authRepository, 'signInWithPasskey')
+      .mockResolvedValue({
         id: 'pk-user-1',
         email: 'passkey@example.com',
         createdAt: '2026-11-13T00:00:00Z',
-      }),
-    };
+      });
 
-    renderLogin(['/login'], mockAuthRepo);
+    renderLogin(repositories);
 
     const passkeyButton = await screen.findByRole('button', { name: /パスキーでログイン/ });
     await user.click(screen.getByRole('button', { name: '新規登録はこちら' }));
@@ -153,7 +127,7 @@ describe('Bolt 04 & 06: LoginPage', () => {
     await user.click(screen.getByRole('button', { name: /すでにアカウントをお持ちの方/ }));
     await user.click(await screen.findByRole('button', { name: /パスキーでログイン/ }));
 
-    expect(mockAuthRepo.signInWithPasskey).toHaveBeenCalledTimes(1);
+    expect(signInWithPasskey).toHaveBeenCalledTimes(1);
     await waitFor(() => {
       expect(screen.getByText('Dashboard Home')).toBeInTheDocument();
     });
@@ -162,20 +136,13 @@ describe('Bolt 04 & 06: LoginPage', () => {
 
   it('displays error message when passkey login fails', async () => {
     const user = userEvent.setup();
-    const baseRepo = new LocalAuthRepository();
-    const mockAuthRepo: AuthRepository = {
-      getCurrentUser: () => baseRepo.getCurrentUser(),
-      signUp: (e, p) => baseRepo.signUp(e, p),
-      signIn: (e, p) => baseRepo.signIn(e, p),
-      signInWithGoogle: () => baseRepo.signInWithGoogle(),
-      signOut: () => baseRepo.signOut(),
-      isPasskeySupported: () => true,
-      signInWithPasskey: vi
-        .fn()
-        .mockRejectedValueOnce(new Error('パスキーの操作がキャンセルされたか、タイムアウトしました。')),
-    };
+    const repositories = createTestRepositories();
+    vi.spyOn(repositories.authRepository, 'isPasskeySupported').mockReturnValue(true);
+    vi.spyOn(repositories.authRepository, 'signInWithPasskey').mockRejectedValueOnce(
+      new Error('パスキーの操作がキャンセルされたか、タイムアウトしました。'),
+    );
 
-    renderLogin(['/login'], mockAuthRepo);
+    renderLogin(repositories);
 
     await user.click(await screen.findByRole('button', { name: /パスキーでログイン/ }));
     expect(
@@ -185,47 +152,28 @@ describe('Bolt 04 & 06: LoginPage', () => {
 
   it('displays shared quiz summary banner, passes redirectPath to signUp & Google OAuth, and supports cancel', async () => {
     const user = userEvent.setup();
-    const baseAuthRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    const owner = await baseAuthRepo.signUp('banner-owner@example.com', 'password123');
-    const quiz = await quizRepo.create(owner.id, {
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories, 'banner-owner@example.com');
+    const quiz = await seedQuiz(repositories, owner.id, {
       title: '線形代数まとめ',
-      questions: [
-        {
-          question: 'Q1',
-          choice1: 'A',
-          choice2: 'B',
-          choice3: null,
-          choice4: null,
-          correctAnswers: [1],
-          explanation: null,
-        },
-      ],
+      questions: [buildQuestion()],
     });
-    const share = await quizRepo.enableShare(quiz.id, owner.id);
-    await baseAuthRepo.signOut();
+    const share = await repositories.quizRepository.enableShare(quiz.id, owner.id);
+    await repositories.authRepository.signOut();
 
-    const signUpSpy = vi.fn(baseAuthRepo.signUp.bind(baseAuthRepo));
-    const signInWithGoogleSpy = vi.fn().mockResolvedValue(undefined);
-    const mockAuthRepo: AuthRepository = {
-      getCurrentUser: () => baseAuthRepo.getCurrentUser(),
-      signUp: signUpSpy,
-      signIn: (e, p) => baseAuthRepo.signIn(e, p),
-      signInWithGoogle: signInWithGoogleSpy,
-      signOut: () => baseAuthRepo.signOut(),
-    };
+    const signUpSpy = vi.spyOn(repositories.authRepository, 'signUp');
+    const signInWithGoogleSpy = vi
+      .spyOn(repositories.authRepository, 'signInWithGoogle')
+      .mockResolvedValue(undefined);
 
     const sharePath = `/share/${share.token}`;
-    render(
-      <AppProvider authRepository={mockAuthRepo} quizRepository={quizRepo}>
-        <MemoryRouter initialEntries={[`/login?redirect=${encodeURIComponent(sharePath)}`]}>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/share/:token" element={<div>Share Import Route</div>} />
-            <Route path="/" element={<div>Dashboard Home</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
+    renderRoutes(
+      {
+        '/login': <LoginPage />,
+        '/share/:token': <div>Share Import Route</div>,
+        '/': <div>Dashboard Home</div>,
+      },
+      { repositories, initialEntries: [`/login?redirect=${encodeURIComponent(sharePath)}`] },
     );
 
     expect(await screen.findByText('線形代数まとめ')).toBeInTheDocument();
@@ -245,16 +193,12 @@ describe('Bolt 04 & 06: LoginPage', () => {
 
   it('shows email confirmation notice with role="status" instead of error alert on signUp', async () => {
     const user = userEvent.setup();
-    const baseRepo = new LocalAuthRepository();
-    const mockAuthRepo: AuthRepository = {
-      getCurrentUser: () => baseRepo.getCurrentUser(),
-      signUp: vi.fn().mockRejectedValueOnce(new EmailConfirmationRequiredError()),
-      signIn: (e, p) => baseRepo.signIn(e, p),
-      signInWithGoogle: () => baseRepo.signInWithGoogle(),
-      signOut: () => baseRepo.signOut(),
-    };
+    const repositories = createTestRepositories();
+    vi.spyOn(repositories.authRepository, 'signUp').mockRejectedValueOnce(
+      new EmailConfirmationRequiredError(),
+    );
 
-    renderLogin(['/login'], mockAuthRepo);
+    renderLogin(repositories);
 
     await user.click(screen.getByRole('button', { name: '新規登録はこちら' }));
     await user.type(screen.getByLabelText('メールアドレス'), 'confirm@example.com');
@@ -268,16 +212,10 @@ describe('Bolt 04 & 06: LoginPage', () => {
 
   it('keeps Google button in redirecting state after signInWithGoogle succeeds without changing email button label', async () => {
     const user = userEvent.setup();
-    const baseRepo = new LocalAuthRepository();
-    const mockAuthRepo: AuthRepository = {
-      getCurrentUser: () => baseRepo.getCurrentUser(),
-      signUp: (e, p) => baseRepo.signUp(e, p),
-      signIn: (e, p) => baseRepo.signIn(e, p),
-      signInWithGoogle: vi.fn().mockResolvedValueOnce(undefined),
-      signOut: () => baseRepo.signOut(),
-    };
+    const repositories = createTestRepositories();
+    vi.spyOn(repositories.authRepository, 'signInWithGoogle').mockResolvedValueOnce(undefined);
 
-    renderLogin(['/login'], mockAuthRepo);
+    renderLogin(repositories);
 
     await user.click(await screen.findByRole('button', { name: /Googleでログイン/ }));
 

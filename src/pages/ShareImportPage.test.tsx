@@ -1,13 +1,16 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { act, screen, waitFor } from '@testing-library/react';
+import { useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { AppProvider } from '../context/AppContext';
-import type { ImportSharedQuizResult, User } from '../domain/types';
+import type { ImportSharedQuizResult } from '../domain/types';
 import { getPendingShareToken } from '../lib/shareRedirect';
+import { buildQuestion } from '../test/fixtures';
+import { renderRoutes } from '../test/renderWithApp';
 import {
-  LocalAuthRepository,
-  LocalQuizRepository,
-} from '../repositories/localStorageRepositories';
+  createTestRepositories,
+  EmittingAuthRepository,
+  seedQuiz,
+  signUpUser,
+} from '../test/repositories';
 import { ShareImportPage } from './ShareImportPage';
 
 function DashboardEcho() {
@@ -36,18 +39,11 @@ describe('ShareImportPage', () => {
   });
 
   it('redirects unauthenticated users to /login?redirect=/share/:token and stores pending token', async () => {
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
+    const repositories = createTestRepositories();
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-        <MemoryRouter initialEntries={['/share/tok-xyz']}>
-          <Routes>
-            <Route path="/share/:token" element={<ShareImportPage />} />
-            <Route path="/login" element={<LoginEcho />} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
+    renderRoutes(
+      { '/share/:token': <ShareImportPage />, '/login': <LoginEcho /> },
+      { repositories, initialEntries: ['/share/tok-xyz'] },
     );
 
     expect(await screen.findByTestId('login-redirect')).toHaveTextContent(
@@ -57,35 +53,18 @@ describe('ShareImportPage', () => {
   });
 
   it('auto-imports the shared quiz when authenticated and navigates to / with notice', async () => {
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    const owner = await authRepo.signUp('owner-share@example.com', 'password123');
-    const quiz = await quizRepo.create(owner.id, {
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories, 'owner-share@example.com');
+    const quiz = await seedQuiz(repositories, owner.id, {
       title: '自動インポート問題集',
-      questions: [
-        {
-          question: 'Q1',
-          choice1: '1',
-          choice2: '2',
-          choice3: null,
-          choice4: null,
-          correctAnswers: [1],
-          explanation: null,
-        },
-      ],
+      questions: [buildQuestion({ choice1: '1', choice2: '2' })],
     });
-    const share = await quizRepo.enableShare(quiz.id, owner.id);
-    await authRepo.signUp('reader@example.com', 'password123');
+    const share = await repositories.quizRepository.enableShare(quiz.id, owner.id);
+    await signUpUser(repositories, 'reader@example.com');
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-        <MemoryRouter initialEntries={[`/share/${share.token}`]}>
-          <Routes>
-            <Route path="/share/:token" element={<ShareImportPage />} />
-            <Route path="/" element={<DashboardEcho />} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
+    renderRoutes(
+      { '/share/:token': <ShareImportPage />, '/': <DashboardEcho /> },
+      { repositories, initialEntries: [`/share/${share.token}`] },
     );
 
     await waitFor(() => {
@@ -96,19 +75,12 @@ describe('ShareImportPage', () => {
   });
 
   it('displays an error message when the share token is invalid or disabled', async () => {
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    await authRepo.signUp('reader2@example.com', 'password123');
+    const repositories = createTestRepositories();
+    await signUpUser(repositories, 'reader2@example.com');
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-        <MemoryRouter initialEntries={['/share/nonexistent-token']}>
-          <Routes>
-            <Route path="/share/:token" element={<ShareImportPage />} />
-            <Route path="/" element={<DashboardEcho />} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
+    renderRoutes(
+      { '/share/:token': <ShareImportPage />, '/': <DashboardEcho /> },
+      { repositories, initialEntries: ['/share/nonexistent-token'] },
     );
 
     expect(
@@ -119,49 +91,39 @@ describe('ShareImportPage', () => {
   });
 
   it('completes the import even if auth re-emits a fresh user object mid-request', async () => {
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    const owner = await authRepo.signUp('owner-reemit@example.com', 'password123');
-    const quiz = await quizRepo.create(owner.id, {
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories, 'owner-reemit@example.com');
+    const quiz = await seedQuiz(repositories, owner.id, {
       title: '再通知クイズ',
-      questions: [
-        { question: 'Q1', choice1: 'A', choice2: 'B', choice3: null, choice4: null, correctAnswers: [1], explanation: null },
-      ],
+      questions: [buildQuestion()],
     });
-    const share = await quizRepo.enableShare(quiz.id, owner.id);
-    await authRepo.signOut();
-    const friend = await authRepo.signUp('friend-reemit@example.com', 'password123');
+    const share = await repositories.quizRepository.enableShare(quiz.id, owner.id);
+    const friend = await signUpUser(repositories, 'friend-reemit@example.com');
 
     // Mimic Supabase emitting INITIAL_SESSION / SIGNED_IN with distinct User objects.
-    let emit: ((u: User | null) => void) | null = null;
-    authRepo.onAuthStateChange = (cb: (u: User | null) => void) => {
-      emit = cb;
-      cb({ ...friend });
-      return () => {};
-    };
+    const authRepository = new EmittingAuthRepository(friend);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const originalImport = quizRepo.importByShareToken.bind(quizRepo);
-    quizRepo.importByShareToken = async (token, userId) => {
+    const originalImport = repositories.quizRepository.importByShareToken.bind(
+      repositories.quizRepository,
+    );
+    repositories.quizRepository.importByShareToken = async (token, userId) => {
       await gate;
       return originalImport(token, userId);
     };
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-        <MemoryRouter initialEntries={[`/share/${share.token}`]}>
-          <Routes>
-            <Route path="/share/:token" element={<ShareImportPage />} />
-            <Route path="/" element={<DashboardEcho />} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
+    renderRoutes(
+      { '/share/:token': <ShareImportPage />, '/': <DashboardEcho /> },
+      {
+        repositories: { ...repositories, authRepository },
+        initialEntries: [`/share/${share.token}`],
+      },
     );
 
     await screen.findByText('共有された問題集を読み込んでいます');
-    act(() => emit!({ ...friend }));
+    authRepository.emit(friend);
     await act(async () => {
       release();
     });

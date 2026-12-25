@@ -1,51 +1,37 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AppProvider } from '../context/AppContext';
-import {
-  LocalAuthRepository,
-  LocalQuizRepository,
-} from '../repositories/localStorageRepositories';
+import { buildQuestion } from '../test/fixtures';
+import { renderRoutes } from '../test/renderWithApp';
+import { createTestRepositories, seedQuiz, signUpUser } from '../test/repositories';
 import { QuizPlayPage } from './QuizPlayPage';
 
 async function setupQuizPlay() {
-  const authRepo = new LocalAuthRepository();
-  const quizRepo = new LocalQuizRepository();
-  const user = await authRepo.signUp('player@example.com', 'password123');
-  const quiz = await quizRepo.create(user.id, {
+  const repositories = createTestRepositories();
+  const user = await signUpUser(repositories, 'player@example.com');
+  const quiz = await seedQuiz(repositories, user.id, {
     title: 'サンプルテスト',
     questions: [
-      {
+      buildQuestion({
         question: '2択の問題です',
         choice1: 'はい',
         choice2: 'いいえ',
-        choice3: null,
-        choice4: null,
-        correctAnswers: [1],
         explanation: '「はい」が正解です。',
-      },
-      {
+      }),
+      buildQuestion({
         question: '3択の問題です',
         choice1: 'リンゴ',
         choice2: 'バナナ',
         choice3: 'ミカン',
-        choice4: null,
         correctAnswers: [3],
         explanation: '「ミカン」が正解です。',
-      },
+      }),
     ],
   });
 
-  render(
-    <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-      <MemoryRouter initialEntries={[`/quiz/${quiz.id}`]}>
-        <Routes>
-          <Route path="/quiz/:quizId" element={<QuizPlayPage />} />
-          <Route path="/" element={<div>Dashboard Screen</div>} />
-        </Routes>
-      </MemoryRouter>
-    </AppProvider>,
+  renderRoutes(
+    { '/quiz/:quizId': <QuizPlayPage />, '/': <div>Dashboard Screen</div> },
+    { repositories, initialEntries: [`/quiz/${quiz.id}`] },
   );
 
   return { quiz };
@@ -214,19 +200,12 @@ describe('Bolt 05: QuizPlayPage', () => {
   });
 
   it('shows not-found message when quiz does not exist', async () => {
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    await authRepo.signUp('player@example.com', 'password123');
+    const repositories = createTestRepositories();
+    await signUpUser(repositories, 'player@example.com');
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-        <MemoryRouter initialEntries={['/quiz/non-existent']}>
-          <Routes>
-            <Route path="/quiz/:quizId" element={<QuizPlayPage />} />
-            <Route path="/" element={<div>Dashboard Screen</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
+    renderRoutes(
+      { '/quiz/:quizId': <QuizPlayPage />, '/': <div>Dashboard Screen</div> },
+      { repositories, initialEntries: ['/quiz/non-existent'] },
     );
 
     expect(

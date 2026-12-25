@@ -69,9 +69,14 @@ npm run dev
 # テスト実行
 npm test
 
+# テストとカバレッジ計測（CI と同じ。しきい値を下回ると失敗）
+npm run test:coverage
+
 # プロダクションビルド
 npm run build
 ```
+
+テストの進め方・置き場所・共通ヘルパーの使い方は [`docs/testing.md`](docs/testing.md) にまとめています。
 
 ---
 
@@ -138,7 +143,7 @@ npm run deploy
 
 ```text
 .
-├── .github/workflows/ci.yml   # GitHub Actions (Vitest + Vite build)
+├── .github/workflows/ci.yml   # GitHub Actions (Vitest + カバレッジ + Vite build)
 ├── docs/                      # 機能仕様・AI-DLC Bolt 設計ドキュメント
 ├── src/
 │   ├── components/            # モーダル・共通 UI コンポーネント
@@ -146,7 +151,8 @@ npm run deploy
 │   ├── domain/                # パーサー (CSV/XLSX/JSON)、出題エンジン、復習ロジック
 │   ├── lib/                   # Supabase クライアント、共有リダイレクト、ユーティリティ
 │   ├── pages/                 # LoginPage / DashboardPage / QuizPlayPage / ShareImportPage
-│   └── repositories/          # Supabase / localStorage リポジトリ実装とインターフェース
+│   ├── repositories/          # Supabase / localStorage リポジトリ実装とインターフェース
+│   └── test/                  # テストの共通ヘルパー（問題データ・リポジトリ・描画）
 ├── supabase/migrations/       # PostgreSQL テーブル・RLS・RPC マイグレーション
 ├── .env.example               # 環境変数テンプレート
 └── wrangler.jsonc             # Cloudflare Workers Static Assets 設定

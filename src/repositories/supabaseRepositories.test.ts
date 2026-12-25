@@ -176,6 +176,90 @@ describe('SupabaseAuthRepository.signUp', () => {
   });
 });
 
+describe('SupabaseAuthRepository.signIn', () => {
+  const signInClient = (result: unknown) => {
+    const signInWithPassword = vi.fn().mockResolvedValue(result);
+    const repo = new SupabaseAuthRepository({
+      auth: { signInWithPassword },
+    } as unknown as SupabaseClient);
+    return { repo, signInWithPassword };
+  };
+
+  it('normalizes the email, keeps the password as typed, and returns the user', async () => {
+    const { repo, signInWithPassword } = signInClient({ data: { user: fakeUser }, error: null });
+
+    await expect(repo.signIn('  A@Example.COM ', ' Secret 1 ')).resolves.toEqual({
+      id: 'u1',
+      email: 'a@example.com',
+      createdAt: '2026-01-01T00:00:00Z',
+    });
+    expect(signInWithPassword).toHaveBeenCalledWith({
+      email: 'a@example.com',
+      password: ' Secret 1 ',
+    });
+  });
+
+  it('maps Supabase errors to Japanese', async () => {
+    const { repo } = signInClient({
+      data: { user: null },
+      error: { message: 'Email not confirmed' },
+    });
+    await expect(repo.signIn('a@example.com', 'secret1')).rejects.toThrow(
+      'メールアドレスの確認が完了していません。',
+    );
+  });
+
+  it('treats a response without a user as invalid credentials', async () => {
+    const { repo } = signInClient({ data: { user: null }, error: null });
+    await expect(repo.signIn('a@example.com', 'secret1')).rejects.toThrow(
+      'メールアドレスまたはパスワードが正しくありません。',
+    );
+  });
+});
+
+describe('SupabaseAuthRepository.signOut', () => {
+  const signOutClient = (error: { message: string } | null) =>
+    new SupabaseAuthRepository({
+      auth: { signOut: vi.fn().mockResolvedValue({ error }) },
+    } as unknown as SupabaseClient);
+
+  it('resolves when the session is closed', async () => {
+    await expect(signOutClient(null).signOut()).resolves.toBeUndefined();
+  });
+
+  it('throws when Supabase cannot close the session', async () => {
+    await expect(signOutClient({ message: 'network down' }).signOut()).rejects.toThrow(
+      'network down',
+    );
+  });
+});
+
+describe('SupabaseAuthRepository.getCurrentUser', () => {
+  const sessionClient = (session: { user: unknown } | null) =>
+    new SupabaseAuthRepository({
+      auth: { getSession: vi.fn().mockResolvedValue({ data: { session } }) },
+    } as unknown as SupabaseClient);
+
+  it('restores the user from the saved session', async () => {
+    await expect(sessionClient({ user: fakeUser }).getCurrentUser()).resolves.toEqual({
+      id: 'u1',
+      email: 'a@example.com',
+      createdAt: '2026-01-01T00:00:00Z',
+    });
+  });
+
+  it('returns null without a session', async () => {
+    await expect(sessionClient(null).getCurrentUser()).resolves.toBeNull();
+  });
+
+  it('uses an empty email for accounts that have none', async () => {
+    const user = await sessionClient({
+      user: { ...fakeUser, email: undefined },
+    }).getCurrentUser();
+    expect(user?.email).toBe('');
+  });
+});
+
 describe('SupabaseQuizRepository.listSummariesByUser', () => {
   it('fetches only list metadata and the embedded question count, newest first', async () => {
     const calls: Array<[string, unknown[]]> = [];
@@ -283,6 +367,50 @@ describe('SupabaseQuizRepository.create', () => {
       p_title: 'T',
       p_questions: [expect.objectContaining({ question: 'Q', correctAnswers: [1, 3] })],
     });
+  });
+});
+
+describe('SupabaseQuizRepository.delete', () => {
+  function deleteClient(result: unknown) {
+    const eq = vi.fn(() => builder);
+    const builder = {
+      delete: vi.fn(() => builder),
+      eq,
+      select: () => Promise.resolve(result),
+    };
+    const from = vi.fn(() => builder);
+    const repo = new SupabaseQuizRepository({ from } as unknown as SupabaseClient);
+    return { repo, from, builder, eq };
+  }
+
+  it('deletes only the quiz that matches both the id and the owner', async () => {
+    const { repo, from, builder, eq } = deleteClient({ data: [{ id: 'q1' }], error: null });
+
+    await expect(repo.delete('q1', 'u1')).resolves.toBe(true);
+    expect(from).toHaveBeenCalledWith('quizzes');
+    expect(builder.delete).toHaveBeenCalledTimes(1);
+    expect(eq.mock.calls).toEqual([
+      ['id', 'q1'],
+      ['user_id', 'u1'],
+    ]);
+  });
+
+  it('returns false when no row was deleted', async () => {
+    const { repo } = deleteClient({ data: [], error: null });
+    await expect(repo.delete('someone-elses-quiz', 'u1')).resolves.toBe(false);
+  });
+
+  it('treats an invalid UUID as nothing to delete', async () => {
+    const { repo } = deleteClient({
+      data: null,
+      error: { code: '22P02', message: 'invalid uuid' },
+    });
+    await expect(repo.delete('bad', 'u1')).resolves.toBe(false);
+  });
+
+  it('throws on other errors', async () => {
+    const { repo } = deleteClient({ data: null, error: { code: '500', message: 'boom' } });
+    await expect(repo.delete('q1', 'u1')).rejects.toThrow('boom');
   });
 });
 
