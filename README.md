@@ -120,7 +120,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 
 1. Supabase Dashboard の `Authentication -> Passkeys` を有効化します。
 2. WebAuthn Relying Party を設定します（例: Display Name `Quiz Studio` / Relying Party ID `<your-domain>` / Origins `https://<your-domain>`、ローカル時は `localhost`）。
-3. メールアドレスまたは Google で一度ログインし、ダッシュボード右上の「パスキー設定」からパスキーを登録すると、次回以降 `/login` の「パスキーでログイン」が利用できます。
+3. メールアドレスまたは Google で一度ログインし、ダッシュボード右上の「パスキー設定」からパスキーを登録すると、次回以降 `/login` の「パスキーでログイン」が利用できます。対応ブラウザでは、メール欄の入力候補からもパスキーを選べます。
 
 ---
 
