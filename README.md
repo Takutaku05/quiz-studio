@@ -139,6 +139,8 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 npm run deploy
 ```
 
+ChatGPT からの接続を確かめるためのテスト用 MCP サーバーは、本アプリとは別の Worker としてデプロイします（保存・認証なし）。使い方と消し方は [`docs/requirements-mcp-test.md`](docs/requirements-mcp-test.md) を参照してください。
+
 ---
 
 ## ディレクトリ構成
@@ -157,6 +159,7 @@ npm run deploy
 │   ├── pages/                 # LoginPage / DashboardPage / QuizPlayPage / ShareImportPage
 │   ├── repositories/          # Supabase / localStorage リポジトリ実装とインターフェース
 │   └── test/                  # テストの共通ヘルパー（問題データ・リポジトリ・描画）
+├── workers/mcp-test/          # ChatGPT 接続確認用のテスト MCP サーバー（本アプリとは別の Worker）
 ├── supabase/migrations/       # PostgreSQL テーブル・RLS・RPC マイグレーション
 ├── .env.example               # 環境変数テンプレート
 └── wrangler.jsonc             # Cloudflare Workers Static Assets 設定

@@ -10,7 +10,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "mcp-test:dev": "wrangler dev --config workers/mcp-test/wrangler.jsonc",
+    "mcp-test:deploy": "wrangler deploy --config workers/mcp-test/wrangler.jsonc"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",
@@ -24,6 +26,8 @@
     "write-excel-file": "^4.1.1"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@tailwindcss/vite": "^4.1.7",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
@@ -39,6 +43,7 @@
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vitest": "^3.1.3",
-    "wrangler": "^4.161.0"
+    "wrangler": "^4.161.0",
+    "zod": "^4.6.7"
   }
 }

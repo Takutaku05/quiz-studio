@@ -53,3 +53,4 @@ Supabase（Auth + PostgreSQL + RLS）実装と `localStorage` 実装をリポジ
 | Bolt 18 | ダッシュボードの軽量化（一覧・苦手問題数） | DB / Repository / UI (Dashboard) | 問題数のみの一覧取得、`list_quiz_weak_summaries` による問題集ごとの苦手数集計、1,000行上限で切り捨てられないこと |
 | Bolt 19 | 複数正解の問題（複数選択） | Domain / DB / Repository / UI | `answer` のカンマ区切り・配列の検証、完全一致の採点、「◯つ選んでください」と確定操作、`correct_answers` 列、旧形式データの読み込み |
 | Bolt 20 | テスト駆動開発の土台 | Test / CI | 画面テストの共通ヘルパー、カバレッジ計測としきい値、未検証だった処理のテスト、テストの書き方（[docs/testing.md](../testing.md)） |
+| Bolt 21 | ChatGPT 接続確認用のテスト MCP サーバー | Infra (Workers) / Domain | 本アプリと別の Worker、`ping` / `add_quiz_test`、既存の検証の再利用、保存・認証なし |
