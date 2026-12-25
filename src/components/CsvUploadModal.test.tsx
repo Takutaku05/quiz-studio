@@ -700,6 +700,13 @@ describe('CsvUploadModal: template download failure', () => {
         'テンプレートExcelの生成に失敗しました。',
       );
       expect(screen.getByRole('button', { name: /テンプレートExcel/ })).toBeEnabled();
+
+      // Choosing a file removes the earlier message.
+      fireEvent.drop(screen.getByText(/ファイルをドラッグ＆ドロップ/).parentElement!, {
+        dataTransfer: { files: [new File([csvTemplate.buildCsvTemplateContent()], '地理.csv')] },
+      });
+      expect(await screen.findByText(/問の問題を読み込みました/)).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     } finally {
       spy.mockRestore();
     }
