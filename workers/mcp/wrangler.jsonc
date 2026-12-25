@@ -1,0 +1,12 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // ChatGPT から問題集を保存する MCP サーバー（docs/requirements-chatgpt-connect.md）。本アプリとは別に動く
+  "name": "quiz-studio-mcp",
+  "main": "./index.ts",
+  "compatibility_date": "2026-11-01",
+  "routes": [{ "pattern": "quiz-studio-mcp.takutakus.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  // VITE_SUPABASE_URL と VITE_SUPABASE_PUBLISHABLE_KEY は .env.local から渡す（package.json の mcp:*）
+  "vars": { "APP_URL": "https://quiz-studio.takutakus.com" }
+}

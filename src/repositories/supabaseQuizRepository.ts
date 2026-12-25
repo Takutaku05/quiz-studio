@@ -132,7 +132,11 @@ export class SupabaseQuizRepository implements QuizRepository {
     return data ? toQuiz(data as unknown as QuizRow) : null;
   }
 
-  async create(userId: string, input: CreateQuizInput): Promise<Quiz> {
+  /**
+   * 問題集を保存し、ID だけを返す。`create` と違って読み直さないため、保存できたのに失敗として
+   * 扱うことを避けられる（MCP サーバーでは、AI の再実行で二重に保存されるのを防ぐ）。
+   */
+  async insert(input: CreateQuizInput): Promise<string> {
     const title = validateQuizInput(input);
 
     const { data: quizId, error } = await this.client.rpc('create_quiz_with_questions', {
@@ -140,8 +144,13 @@ export class SupabaseQuizRepository implements QuizRepository {
       p_questions: input.questions,
     });
     if (error) throw new Error(error.message);
+    return quizId as string;
+  }
 
-    const created = await this.getById(quizId as string, userId);
+  async create(userId: string, input: CreateQuizInput): Promise<Quiz> {
+    const quizId = await this.insert(input);
+
+    const created = await this.getById(quizId, userId);
     if (!created) throw new Error('問題集の保存に失敗しました。');
     return created;
   }

@@ -126,9 +126,9 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 2. WebAuthn Relying Party を設定します（例: Display Name `Quiz Studio` / Relying Party ID `<your-domain>` / Origins `https://<your-domain>`、ローカル時は `localhost`）。
 3. メールアドレスまたは Google で一度ログインし、ダッシュボード右上の「パスキー設定」からパスキーを登録すると、次回以降 `/login` の「パスキーでログイン」が利用できます。対応ブラウザでは、メール欄の入力候補からもパスキーを選べます。パスキーが未登録の場合は、ログイン後のダッシュボードで一度だけ登録の案内が表示されます。
 
-### 4. ChatGPT 連携（OAuth サーバー）設定（準備中）
+### 4. ChatGPT 連携（OAuth サーバー）設定（任意）
 
-マイグレーションとアプリのデプロイが済んでから、Supabase Dashboard の `Authentication -> OAuth Server` で OAuth サーバーを有効化し、Authorization Path を `/oauth/consent` にします。順番と注意点は [`docs/requirements-chatgpt-connect.md`](docs/requirements-chatgpt-connect.md) §3.4 を参照してください。
+マイグレーションとアプリのデプロイが済んでから、Supabase Dashboard の `Authentication -> OAuth Server` で OAuth サーバーと Dynamic Client Registration を有効化し、Authorization Path を `/oauth/consent` にします。順番と注意点は [`docs/requirements-chatgpt-connect.md`](docs/requirements-chatgpt-connect.md) §3.5 を参照してください。
 
 ---
 
@@ -145,7 +145,11 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 npm run deploy
 ```
 
-ChatGPT からの接続を確かめるためのテスト用 MCP サーバーは、本アプリとは別の Worker としてデプロイします（保存・認証なし）。使い方と消し方は [`docs/requirements-mcp-test.md`](docs/requirements-mcp-test.md) を参照してください。
+ChatGPT から問題集を保存する MCP サーバー（`workers/mcp/`）は、本アプリとは別の Worker です。Supabase の接続先は `.env.local` から渡します。Fork した場合は `workers/mcp/wrangler.jsonc` の `routes` と `APP_URL` を書き換えてください。
+
+```bash
+npm run mcp:deploy
+```
 
 ---
 
@@ -165,7 +169,7 @@ ChatGPT からの接続を確かめるためのテスト用 MCP サーバーは�
 │   ├── pages/                 # LoginPage / DashboardPage / QuizPlayPage / ShareImportPage
 │   ├── repositories/          # Supabase / localStorage リポジトリ実装とインターフェース
 │   └── test/                  # テストの共通ヘルパー（問題データ・リポジトリ・描画）
-├── workers/mcp-test/          # ChatGPT 接続確認用のテスト MCP サーバー（本アプリとは別の Worker）
+├── workers/mcp/               # ChatGPT から問題集を保存する MCP サーバー（本アプリとは別の Worker）
 ├── supabase/migrations/       # PostgreSQL テーブル・RLS・RPC マイグレーション
 ├── supabase/tests/            # RLS のテスト（PGlite）
 ├── .env.example               # 環境変数テンプレート
