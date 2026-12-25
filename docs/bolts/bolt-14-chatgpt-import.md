@@ -7,7 +7,7 @@
 - **共通バリデーションの再利用**:
   - `src/domain/csvParser.ts` の `REQUIRED_CSV_HEADERS` と `validateQuestionRows` を JSON パーサーでもそのまま利用し、CSV / Excel / JSON 間で検証ロジックを重複させない。
 - **コードブロック抽出 & JSON / テキスト貼り付けパーサー (`src/domain/jsonParser.ts`)**:
-  - `extractImportPayloadFromText(text)` / `parseQuizTextInput(text)`:
+  - `parseQuizTextInput(text)`:
     - テキスト内に Markdown コードフェンス（```` ```json ... ``` ```` / ```` ```csv ... ``` ```` / ```` ``` ... ``` ````）が含まれる場合、前後の会話文を無視してコードブロック内の本文を抽出する（閉じフェンス ```` ``` ```` が欠落していても末尾まで抽出する）。
     - 複数コードブロックがある場合は、各ブロックを順に試して **JSON / CSV として有効な最初のブロック** を採用する（すべて失敗した場合は最初のコードブロックの結果を返す）。
     - フェンスがない場合は前後空白をトリムした元テキストをそのまま解析する。

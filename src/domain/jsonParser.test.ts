@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
-  extractImportPayloadFromText,
   MAX_TEXT_IMPORT_LENGTH,
   parseAndValidateJson,
   parseQuizTextInput,
 } from './jsonParser';
 
 describe('Bolt 14: jsonParser & text import', () => {
-  describe('extractImportPayloadFromText', () => {
+  describe('parseQuizTextInput: picking the payload out of the pasted text', () => {
+    /** 囲みや会話文の付いたテキストから、`payload` だけを貼り付けたときと同じ結果になること。 */
+    function expectSameAsPayload(text: string, payload: string) {
+      const result = parseQuizTextInput(text);
+      expect(result.ok).toBe(true);
+      expect(result).toEqual(parseQuizTextInput(payload));
+    }
+
     it('returns trimmed original text when no Markdown code fences exist', () => {
       const raw = '  \n[{"question":"Q1","choice1":"A","choice2":"B","answer":1}] \n ';
-      expect(extractImportPayloadFromText(raw)).toBe(
+      expectSameAsPayload(
+        raw,
         '[{"question":"Q1","choice1":"A","choice2":"B","answer":1}]',
       );
     });
@@ -26,7 +33,8 @@ describe('Bolt 14: jsonParser & text import', () => {
         '必要に応じて修正してください。',
       ].join('\n');
 
-      expect(extractImportPayloadFromText(jsonMessage)).toBe(
+      expectSameAsPayload(
+        jsonMessage,
         '{"title":"AWS基礎","questions":[{"question":"Q1","choice1":"A","choice2":"B","answer":1}]}',
       );
 
@@ -39,14 +47,16 @@ describe('Bolt 14: jsonParser & text import', () => {
         '以上です。',
       ].join('\n');
 
-      expect(extractImportPayloadFromText(csvMessage)).toBe(
+      expectSameAsPayload(
+        csvMessage,
         'question,choice1,choice2,choice3,choice4,answer,explanation\nQ1,A,B,,,1,',
       );
 
       const plainFence = ['```', '[{"question":"Q1","choice1":"A","choice2":"B","answer":1}]', '```'].join(
         '\n',
       );
-      expect(extractImportPayloadFromText(plainFence)).toBe(
+      expectSameAsPayload(
+        plainFence,
         '[{"question":"Q1","choice1":"A","choice2":"B","answer":1}]',
       );
     });
@@ -58,7 +68,8 @@ describe('Bolt 14: jsonParser & text import', () => {
         '{"title":"途中切れ","questions":[{"question":"Q1","choice1":"A","choice2":"B","answer":1}]}',
       ].join('\n');
 
-      expect(extractImportPayloadFromText(truncated)).toBe(
+      expectSameAsPayload(
+        truncated,
         '{"title":"途中切れ","questions":[{"question":"Q1","choice1":"A","choice2":"B","answer":1}]}',
       );
     });
@@ -75,7 +86,8 @@ describe('Bolt 14: jsonParser & text import', () => {
         '```',
       ].join('\n');
 
-      expect(extractImportPayloadFromText(multiBlock)).toBe(
+      expectSameAsPayload(
+        multiBlock,
         '{"title":"本番","questions":[{"question":"Q1","choice1":"A","choice2":"B","answer":2}]}',
       );
     });
