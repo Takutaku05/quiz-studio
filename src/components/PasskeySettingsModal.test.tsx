@@ -214,6 +214,27 @@ describe('Bolt 07: PasskeySettingsModal', () => {
     expect(await screen.findByLabelText('パスキーの表示名（任意）')).toHaveValue('');
   });
 
+  it('stays open on a backdrop click while a passkey is being registered', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const repo = createPasskeyRepo();
+    let finish!: (created: PasskeyCredential) => void;
+    repo.registerPasskey = vi.fn(
+      () => new Promise<PasskeyCredential>((resolve) => (finish = resolve)),
+    );
+    render(<PasskeySettingsModal isOpen={true} onClose={onClose} authRepository={repo} />);
+    const backdrop = screen.getByRole('dialog').parentElement!;
+
+    await user.click(await screen.findByRole('button', { name: 'この端末にパスキーを登録' }));
+    await user.click(backdrop);
+    expect(onClose).not.toHaveBeenCalled();
+
+    finish({ id: 'pk-1', friendlyName: null, createdAt: '2026-11-10T00:00:00Z', lastUsedAt: null });
+    expect(await screen.findByText('名称未設定のパスキー')).toBeInTheDocument();
+    await user.click(backdrop);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('displays role="alert" when register, rename, or delete API calls fail', async () => {
     const user = userEvent.setup();
     const repo = createPasskeyRepo([
