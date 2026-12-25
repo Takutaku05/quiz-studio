@@ -179,6 +179,8 @@ describe.each<Era>(['legacy', 'modern'])('add_quiz (%s client)', (era) => {
     const { tools } = await addQuiz({ title: '地理', questions: [VALID_QUESTION] }, era);
 
     expect(tools[0].description).toContain(QUESTION_QUALITY_RULES);
+    const properties = tools[0].inputSchema.properties as Record<string, { items?: { properties?: Record<string, { description?: string }> } }>;
+    expect(properties.questions?.items?.properties?.explanation?.description).toContain('正解の根拠');
   });
 });
 

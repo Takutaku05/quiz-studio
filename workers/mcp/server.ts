@@ -15,7 +15,7 @@ const questionSchema = z.object({
   answer: z
     .array(z.number())
     .describe('正解の選択肢番号（1〜4）の配列。正解が1つなら [1]、2つなら [1, 3]'),
-  explanation: z.string().nullish().describe('解説（省略可）'),
+  explanation: z.string().nullish().describe('解説（正解の根拠と主な誤答の理由を簡潔に書く。省略可）'),
 });
 
 const quizSchema = z.object({
