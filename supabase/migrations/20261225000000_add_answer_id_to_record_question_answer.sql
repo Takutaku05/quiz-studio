@@ -8,7 +8,7 @@
 -- question_stats keeps the last 10 counted ids per question. One id would not be
 -- enough: answering the same question again (another tab, "もう一度解く") between
 -- the original and the resent request would push it out. The app stops resending
--- after a few seconds, so 10 later answers cannot get in between in practice.
+-- within a minute, so 10 later answers cannot get in between in practice.
 
 alter table public.question_stats
   add column recent_answer_ids uuid[] not null default '{}';
