@@ -1,48 +1,37 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { AppProvider } from '../context/AppContext';
 import type { ParsedQuestion, User } from '../domain/types';
 import * as csvTemplate from '../domain/csvTemplate';
 import { XLSX_MIME_TYPE } from '../domain/xlsxParser';
 import * as xlsxTemplate from '../domain/xlsxTemplate';
-import { LocalAuthRepository, LocalQuizRepository } from '../repositories/localStorageRepositories';
-import { LocalStudyRepository } from '../repositories/localStudyRepository';
-import type { AuthRepository } from '../repositories/types';
+import { buildQuestion } from '../test/fixtures';
+import { renderRoutes } from '../test/renderWithApp';
+import {
+  createTestRepositories,
+  EmittingAuthRepository,
+  seedQuiz,
+  signUpUser,
+} from '../test/repositories';
 import { DashboardPage } from './DashboardPage';
 
 describe('Bolt 04: DashboardPage', () => {
   it('lists quizzes for logged-in user, uploads a new CSV quiz, and deletes a quiz', async () => {
     const user = userEvent.setup();
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    const currentUser = await authRepo.signUp('learner@example.com', 'password123');
-    await quizRepo.create(currentUser.id, {
+    const repositories = createTestRepositories();
+    const currentUser = await signUpUser(repositories, 'learner@example.com');
+    await seedQuiz(repositories, currentUser.id, {
       title: '既存問題集',
-      questions: [
-        {
-          question: '1+1は？',
-          choice1: '2',
-          choice2: '3',
-          choice3: null,
-          choice4: null,
-          correctAnswers: [1],
-          explanation: null,
-        },
-      ],
+      questions: [buildQuestion({ question: '1+1は？', choice1: '2', choice2: '3' })],
     });
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-        <MemoryRouter initialEntries={['/']}>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/quiz/:quizId" element={<div>Quiz Play Screen</div>} />
-            <Route path="/login" element={<div>Login Screen</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
+    renderRoutes(
+      {
+        '/': <DashboardPage />,
+        '/quiz/:quizId': <div>Quiz Play Screen</div>,
+        '/login': <div>Login Screen</div>,
+      },
+      { repositories },
     );
 
     expect(await screen.findByText('既存問題集')).toBeInTheDocument();
@@ -73,20 +62,10 @@ describe('Bolt 04: DashboardPage', () => {
 
   it('uploads an .xlsx quiz created from the Excel template into the dashboard', async () => {
     const user = userEvent.setup();
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    await authRepo.signUp('excel-user@example.com', 'password123');
+    const repositories = createTestRepositories();
+    await signUpUser(repositories, 'excel-user@example.com');
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-        <MemoryRouter initialEntries={['/']}>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/login" element={<div>Login Screen</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
-    );
+    renderRoutes({ '/': <DashboardPage />, '/login': <div>Login Screen</div> }, { repositories });
 
     await user.click(await screen.findByRole('button', { name: /最初の問題集をアップロード/ }));
 
@@ -109,20 +88,10 @@ describe('Bolt 04: DashboardPage', () => {
 
   it('opens PasskeySettingsModal from the dashboard header button', async () => {
     const user = userEvent.setup();
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    await authRepo.signUp('passkey-owner@example.com', 'password123');
+    const repositories = createTestRepositories();
+    await signUpUser(repositories, 'passkey-owner@example.com');
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-        <MemoryRouter initialEntries={['/']}>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/login" element={<div>Login Screen</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
-    );
+    renderRoutes({ '/': <DashboardPage />, '/login': <div>Login Screen</div> }, { repositories });
 
     await user.click(await screen.findByRole('button', { name: /パスキー設定/ }));
     expect(
@@ -132,9 +101,8 @@ describe('Bolt 04: DashboardPage', () => {
 
   it('provides Excel and CSV template download buttons in empty state and header', async () => {
     const user = userEvent.setup();
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    await authRepo.signUp('starter@example.com', 'password123');
+    const repositories = createTestRepositories();
+    await signUpUser(repositories, 'starter@example.com');
     const downloadCsvSpy = vi
       .spyOn(csvTemplate, 'downloadCsvTemplate')
       .mockImplementation(() => {});
@@ -142,16 +110,7 @@ describe('Bolt 04: DashboardPage', () => {
       .spyOn(xlsxTemplate, 'downloadXlsxTemplate')
       .mockResolvedValue(undefined);
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-        <MemoryRouter initialEntries={['/']}>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/login" element={<div>Login Screen</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
-    );
+    renderRoutes({ '/': <DashboardPage />, '/login': <div>Login Screen</div> }, { repositories });
 
     const emptyXlsxBtn = await screen.findByRole('button', {
       name: 'テンプレートExcel（.xlsx）をダウンロード',
@@ -180,23 +139,14 @@ describe('Bolt 04: DashboardPage', () => {
 
   it('shows error alert when downloading Excel template fails and allows dismissing it', async () => {
     const user = userEvent.setup();
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    await authRepo.signUp('xlsx-fail@example.com', 'password123');
+    const repositories = createTestRepositories();
+    await signUpUser(repositories, 'xlsx-fail@example.com');
     const downloadXlsxSpy = vi
       .spyOn(xlsxTemplate, 'downloadXlsxTemplate')
       .mockRejectedValueOnce(new Error('export failed'));
 
     try {
-      render(
-        <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-          <MemoryRouter initialEntries={['/']}>
-            <Routes>
-              <Route path="/" element={<DashboardPage />} />
-            </Routes>
-          </MemoryRouter>
-        </AppProvider>,
-      );
+      renderRoutes({ '/': <DashboardPage /> }, { repositories });
 
       await user.click(await screen.findByRole('button', { name: 'テンプレートExcel' }));
       expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -212,48 +162,35 @@ describe('Bolt 04: DashboardPage', () => {
 
   it('opens ShareQuizModal from quiz card and shows/dismisses importNotice banner', async () => {
     const user = userEvent.setup();
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    const currentUser = await authRepo.signUp('dash-share@example.com', 'password123');
-    const created = await quizRepo.create(currentUser.id, {
+    const repositories = createTestRepositories();
+    const currentUser = await signUpUser(repositories, 'dash-share@example.com');
+    const created = await seedQuiz(repositories, currentUser.id, {
       title: '共有する問題集',
-      questions: [
-        {
-          question: '1+1は？',
-          choice1: '2',
-          choice2: '3',
-          choice3: null,
-          choice4: null,
-          correctAnswers: [1],
-          explanation: null,
-        },
-      ],
+      questions: [buildQuestion({ question: '1+1は？', choice1: '2', choice2: '3' })],
     });
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-        <MemoryRouter
-          initialEntries={[
-            {
-              pathname: '/',
-              state: {
-                importNotice: {
-                  quizId: created.id,
-                  title: created.title,
-                  questionCount: 1,
-                  status: 'imported',
-                },
+    renderRoutes(
+      {
+        '/': <DashboardPage />,
+        '/quiz/:quizId': <div>Quiz Play Screen</div>,
+        '/login': <div>Login Screen</div>,
+      },
+      {
+        repositories,
+        initialEntries: [
+          {
+            pathname: '/',
+            state: {
+              importNotice: {
+                quizId: created.id,
+                title: created.title,
+                questionCount: 1,
+                status: 'imported',
               },
             },
-          ]}
-        >
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/quiz/:quizId" element={<div>Quiz Play Screen</div>} />
-            <Route path="/login" element={<div>Login Screen</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
+          },
+        ],
+      },
     );
 
     expect(
@@ -274,19 +211,17 @@ describe('Bolt 04: DashboardPage', () => {
 
 describe('Bolt 13: DashboardPage study status', () => {
   it('shows in-progress and weak-question badges only on the quizzes they belong to', async () => {
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    const studyRepo = new LocalStudyRepository();
-    const currentUser = await authRepo.signUp('learner@example.com', 'password123');
+    const repositories = createTestRepositories();
+    const currentUser = await signUpUser(repositories, 'learner@example.com');
     const questions: ParsedQuestion[] = [
-      { question: 'Q1', choice1: 'A', choice2: 'B', choice3: null, choice4: null, correctAnswers: [1], explanation: null },
-      { question: 'Q2', choice1: 'A', choice2: 'B', choice3: null, choice4: null, correctAnswers: [2], explanation: null },
+      buildQuestion(),
+      buildQuestion({ question: 'Q2', correctAnswers: [2] }),
     ];
-    const studied = await quizRepo.create(currentUser.id, { title: '学習中の問題集', questions });
-    await quizRepo.create(currentUser.id, { title: '未着手の問題集', questions });
+    const studied = await seedQuiz(repositories, currentUser.id, { title: '学習中の問題集', questions });
+    await seedQuiz(repositories, currentUser.id, { title: '未着手の問題集', questions });
     const [q1, q2] = studied.questions;
-    await studyRepo.recordAnswer(currentUser.id, { quizId: studied.id, questionId: q1.id, isCorrect: false });
-    await studyRepo.saveSession(currentUser.id, {
+    await repositories.studyRepository.recordAnswer(currentUser.id, { quizId: studied.id, questionId: q1.id, isCorrect: false });
+    await repositories.studyRepository.saveSession(currentUser.id, {
       quizId: studied.id,
       mode: 'one_by_one',
       targetFilter: 'all',
@@ -298,15 +233,7 @@ describe('Bolt 13: DashboardPage study status', () => {
       currentIndex: 1,
     });
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo} studyRepository={studyRepo}>
-        <MemoryRouter initialEntries={['/']}>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
-    );
+    renderRoutes({ '/': <DashboardPage /> }, { repositories });
 
     const studiedCard = (await screen.findByRole('heading', { name: '学習中の問題集' })).closest('article')!;
     const freshCard = screen.getByRole('heading', { name: '未着手の問題集' }).closest('article')!;
@@ -316,18 +243,16 @@ describe('Bolt 13: DashboardPage study status', () => {
   });
 
   it('still shows the in-progress badge when weak summaries cannot be loaded, and vice versa', async () => {
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    const studyRepo = new LocalStudyRepository();
-    const currentUser = await authRepo.signUp('partial@example.com', 'password123');
+    const repositories = createTestRepositories();
+    const currentUser = await signUpUser(repositories, 'partial@example.com');
     const questions: ParsedQuestion[] = [
-      { question: 'Q1', choice1: 'A', choice2: 'B', choice3: null, choice4: null, correctAnswers: [1], explanation: null },
-      { question: 'Q2', choice1: 'A', choice2: 'B', choice3: null, choice4: null, correctAnswers: [2], explanation: null },
+      buildQuestion(),
+      buildQuestion({ question: 'Q2', correctAnswers: [2] }),
     ];
-    const quiz = await quizRepo.create(currentUser.id, { title: '部分取得の問題集', questions });
+    const quiz = await seedQuiz(repositories, currentUser.id, { title: '部分取得の問題集', questions });
     const [q1, q2] = quiz.questions;
-    await studyRepo.recordAnswer(currentUser.id, { quizId: quiz.id, questionId: q1.id, isCorrect: false });
-    await studyRepo.saveSession(currentUser.id, {
+    await repositories.studyRepository.recordAnswer(currentUser.id, { quizId: quiz.id, questionId: q1.id, isCorrect: false });
+    await repositories.studyRepository.saveSession(currentUser.id, {
       quizId: quiz.id,
       mode: 'one_by_one',
       targetFilter: 'all',
@@ -339,26 +264,19 @@ describe('Bolt 13: DashboardPage study status', () => {
       currentIndex: 1,
     });
 
-    const renderDashboard = () =>
-      render(
-        <AppProvider authRepository={authRepo} quizRepository={quizRepo} studyRepository={studyRepo}>
-          <MemoryRouter initialEntries={['/']}>
-            <Routes>
-              <Route path="/" element={<DashboardPage />} />
-            </Routes>
-          </MemoryRouter>
-        </AppProvider>,
-      );
+    const renderDashboard = () => renderRoutes({ '/': <DashboardPage /> }, { repositories });
 
     // e.g. the frontend is deployed before the list_quiz_weak_summaries migration
-    const weakSpy = vi.spyOn(studyRepo, 'listWeakSummaries').mockRejectedValue(new Error('function not found'));
+    const weakSpy = vi
+      .spyOn(repositories.studyRepository, 'listWeakSummaries')
+      .mockRejectedValue(new Error('function not found'));
     const first = renderDashboard();
     expect(await screen.findByText('進行中 (1 / 2問)')).toBeInTheDocument();
     expect(screen.queryByText(/苦手/)).not.toBeInTheDocument();
     first.unmount();
     weakSpy.mockRestore();
 
-    vi.spyOn(studyRepo, 'listSessions').mockRejectedValue(new Error('network error'));
+    vi.spyOn(repositories.studyRepository, 'listSessions').mockRejectedValue(new Error('network error'));
     renderDashboard();
     expect(await screen.findByText('苦手（正答率60%以下）: 1問')).toBeInTheDocument();
     expect(screen.queryByText(/進行中/)).not.toBeInTheDocument();
@@ -370,40 +288,16 @@ describe('Bolt 13: DashboardPage study status', () => {
       email: 'stable@example.com',
       createdAt: '2026-11-13T00:00:00Z',
     };
-    let authListener: ((u: User | null) => void) | undefined;
-    const authRepo: AuthRepository = {
-      getCurrentUser: async () => baseUser,
-      signUp: async () => baseUser,
-      signIn: async () => baseUser,
-      signInWithGoogle: async () => {},
-      signOut: async () => {},
-      onAuthStateChange: (cb) => {
-        authListener = cb;
-        cb(baseUser);
-        return () => {
-          authListener = undefined;
-        };
-      },
-    };
-
-    const quizRepo = new LocalQuizRepository();
-    const studyRepo = new LocalStudyRepository();
-    const listSummariesSpy = vi.spyOn(quizRepo, 'listSummariesByUser');
-    const listSessionsSpy = vi.spyOn(studyRepo, 'listSessions');
-    const listWeakSummariesSpy = vi.spyOn(studyRepo, 'listWeakSummaries');
-    const listStatsSpy = vi.spyOn(studyRepo, 'listStats');
-    const getByIdSpy = vi.spyOn(quizRepo, 'getById');
+    const authRepository = new EmittingAuthRepository(baseUser);
+    const repositories = createTestRepositories({ authRepository });
+    const listSummariesSpy = vi.spyOn(repositories.quizRepository, 'listSummariesByUser');
+    const listSessionsSpy = vi.spyOn(repositories.studyRepository, 'listSessions');
+    const listWeakSummariesSpy = vi.spyOn(repositories.studyRepository, 'listWeakSummaries');
+    const listStatsSpy = vi.spyOn(repositories.studyRepository, 'listStats');
+    const getByIdSpy = vi.spyOn(repositories.quizRepository, 'getById');
 
     // Case 1: 0 quizzes -> skips studyRepository queries completely
-    const emptyRender = render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo} studyRepository={studyRepo}>
-        <MemoryRouter initialEntries={['/']}>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
-    );
+    const emptyRender = renderRoutes({ '/': <DashboardPage /> }, { repositories });
     expect(await screen.findByText('まだ問題集がありません')).toBeInTheDocument();
     expect(listSummariesSpy).toHaveBeenCalledTimes(1);
     expect(listSessionsSpy).not.toHaveBeenCalled();
@@ -411,33 +305,15 @@ describe('Bolt 13: DashboardPage study status', () => {
     emptyRender.unmount();
 
     // Case 2: quizzes exist -> fetches study status once and does not refetch on TOKEN_REFRESHED
-    await quizRepo.create(baseUser.id, {
+    await seedQuiz(repositories, baseUser.id, {
       title: '安定フェッチテスト',
-      questions: [
-        {
-          question: 'Q1',
-          choice1: 'A',
-          choice2: 'B',
-          choice3: null,
-          choice4: null,
-          correctAnswers: [1],
-          explanation: null,
-        },
-      ],
+      questions: [buildQuestion()],
     });
     listSummariesSpy.mockClear();
     listSessionsSpy.mockClear();
     listWeakSummariesSpy.mockClear();
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo} studyRepository={studyRepo}>
-        <MemoryRouter initialEntries={['/']}>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
-    );
+    renderRoutes({ '/': <DashboardPage /> }, { repositories });
 
     expect(await screen.findByText('安定フェッチテスト')).toBeInTheDocument();
     await waitFor(() => {
@@ -446,9 +322,7 @@ describe('Bolt 13: DashboardPage study status', () => {
     });
     expect(listSummariesSpy).toHaveBeenCalledTimes(1);
 
-    act(() => {
-      authListener?.({ ...baseUser });
-    });
+    authRepository.emit(baseUser);
 
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(listSummariesSpy).toHaveBeenCalledTimes(1);
@@ -464,20 +338,10 @@ describe('Bolt 13: DashboardPage study status', () => {
 describe('Bolt 14: DashboardPage text paste import integration', () => {
   it('keeps dashboard header clean of prompt copy button and creates quiz via modal text paste', async () => {
     const user = userEvent.setup();
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    await authRepo.signUp('chatgpt-user@example.com', 'password123');
+    const repositories = createTestRepositories();
+    await signUpUser(repositories, 'chatgpt-user@example.com');
 
-    render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-        <MemoryRouter initialEntries={['/']}>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/login" element={<div>Login Screen</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
-    );
+    renderRoutes({ '/': <DashboardPage />, '/login': <div>Login Screen</div> }, { repositories });
 
     expect(await screen.findByText('マイ問題集')).toBeInTheDocument();
     // Prompt copy button belongs inside the upload modal only, not on dashboard header
@@ -521,24 +385,14 @@ describe('Bolt 14: DashboardPage text paste import integration', () => {
 describe('Bolt 15: DashboardPage AI 2-step quiz creation flow', () => {
   it('shows "AIで問題集を作る" in empty state and completes 2-step flow to create a quiz', async () => {
     const user = userEvent.setup();
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    await authRepo.signUp('ai-starter@example.com', 'password123');
+    const repositories = createTestRepositories();
+    await signUpUser(repositories, 'ai-starter@example.com');
     const writeTextSpy = vi
       .spyOn(navigator.clipboard, 'writeText')
       .mockResolvedValue(undefined);
 
     try {
-      render(
-        <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-          <MemoryRouter initialEntries={['/']}>
-            <Routes>
-              <Route path="/" element={<DashboardPage />} />
-              <Route path="/login" element={<div>Login Screen</div>} />
-            </Routes>
-          </MemoryRouter>
-        </AppProvider>,
-      );
+      renderRoutes({ '/': <DashboardPage />, '/login': <div>Login Screen</div> }, { repositories });
 
       expect(await screen.findByText('まだ問題集がありません')).toBeInTheDocument();
       const aiButtons = screen.getAllByRole('button', { name: 'AIで問題集を作る' });
@@ -593,10 +447,9 @@ describe('Bolt 15: DashboardPage AI 2-step quiz creation flow', () => {
 
   it('creates an additional quiz from header "AIで問題集を作る" when quizzes already exist', async () => {
     const user = userEvent.setup();
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    const currentUser = await authRepo.signUp('ai-existing@example.com', 'password123');
-    await quizRepo.create(currentUser.id, {
+    const repositories = createTestRepositories();
+    const currentUser = await signUpUser(repositories, 'ai-existing@example.com');
+    await seedQuiz(repositories, currentUser.id, {
       title: '既存クイズ',
       questions: [
         {
@@ -615,15 +468,7 @@ describe('Bolt 15: DashboardPage AI 2-step quiz creation flow', () => {
       .mockResolvedValue(undefined);
 
     try {
-      render(
-        <AppProvider authRepository={authRepo} quizRepository={quizRepo}>
-          <MemoryRouter initialEntries={['/']}>
-            <Routes>
-              <Route path="/" element={<DashboardPage />} />
-            </Routes>
-          </MemoryRouter>
-        </AppProvider>,
-      );
+      renderRoutes({ '/': <DashboardPage /> }, { repositories });
 
       expect(await screen.findByText('既存クイズ')).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'AIで問題集を作る' }));

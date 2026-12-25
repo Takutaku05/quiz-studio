@@ -1,49 +1,38 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { Route, Routes, useNavigate } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { AppProvider } from '../context/AppContext';
-import type { Quiz, User } from '../domain/types';
-import {
-  LocalAuthRepository,
-  LocalQuizRepository,
-} from '../repositories/localStorageRepositories';
 import { LocalStudyRepository } from '../repositories/localStudyRepository';
-import type { StudyRepository } from '../repositories/types';
+import { buildQuestion } from '../test/fixtures';
+import { renderRoutes, renderWithApp } from '../test/renderWithApp';
+import { createTestRepositories, seedQuiz, signUpUser } from '../test/repositories';
 import { QuizPlayPage } from './QuizPlayPage';
 
-interface Fixture {
-  authRepo: LocalAuthRepository;
-  quizRepo: LocalQuizRepository;
-  studyRepo: StudyRepository;
-  user: User;
-  quiz: Quiz;
-}
-
-async function createFixture(studyRepo: StudyRepository = new LocalStudyRepository()): Promise<Fixture> {
-  const authRepo = new LocalAuthRepository();
-  const quizRepo = new LocalQuizRepository();
-  const user = await authRepo.signUp('player@example.com', 'password123');
-  const quiz = await quizRepo.create(user.id, {
+async function createFixture(studyRepo = new LocalStudyRepository()) {
+  const repositories = createTestRepositories({ studyRepository: studyRepo });
+  const user = await signUpUser(repositories, 'player@example.com');
+  const quiz = await seedQuiz(repositories, user.id, {
     title: '学習履歴テスト',
     questions: [
-      { question: '2択の問題です', choice1: 'はい', choice2: 'いいえ', choice3: null, choice4: null, correctAnswers: [1], explanation: null },
-      { question: '3択の問題です', choice1: 'リンゴ', choice2: 'バナナ', choice3: 'ミカン', choice4: null, correctAnswers: [3], explanation: null },
+      buildQuestion({ question: '2択の問題です', choice1: 'はい', choice2: 'いいえ' }),
+      buildQuestion({
+        question: '3択の問題です',
+        choice1: 'リンゴ',
+        choice2: 'バナナ',
+        choice3: 'ミカン',
+        correctAnswers: [3],
+      }),
     ],
   });
-  return { authRepo, quizRepo, studyRepo, user, quiz };
+  return { repositories, studyRepo, user, quiz };
 }
 
-function renderPlay({ authRepo, quizRepo, studyRepo, quiz }: Fixture) {
-  return render(
-    <AppProvider authRepository={authRepo} quizRepository={quizRepo} studyRepository={studyRepo}>
-      <MemoryRouter initialEntries={[`/quiz/${quiz.id}`]}>
-        <Routes>
-          <Route path="/quiz/:quizId" element={<QuizPlayPage />} />
-          <Route path="/" element={<div>Dashboard Screen</div>} />
-        </Routes>
-      </MemoryRouter>
-    </AppProvider>,
+type Fixture = Awaited<ReturnType<typeof createFixture>>;
+
+function renderPlay({ repositories, quiz }: Fixture) {
+  return renderRoutes(
+    { '/quiz/:quizId': <QuizPlayPage />, '/': <div>Dashboard Screen</div> },
+    { repositories, initialEntries: [`/quiz/${quiz.id}`] },
   );
 }
 
@@ -464,19 +453,9 @@ describe('Bolt 12: QuizPlayPage study history & resume', () => {
 
   it('resets playing state to setup when quizId route param changes without unmounting', async () => {
     const fx = await createFixture();
-    const secondQuiz = await fx.quizRepo.create(fx.user.id, {
+    const secondQuiz = await seedQuiz(fx.repositories, fx.user.id, {
       title: '2つ目の問題集',
-      questions: [
-        {
-          question: '第2の問題集のQ1',
-          choice1: '〇',
-          choice2: '✕',
-          choice3: null,
-          choice4: null,
-          correctAnswers: [1],
-          explanation: null,
-        },
-      ],
+      questions: [buildQuestion({ question: '第2の問題集のQ1', choice1: '〇', choice2: '✕' })],
     });
 
     function Switcher({ targetQuizId }: { targetQuizId: string }) {
@@ -489,19 +468,14 @@ describe('Bolt 12: QuizPlayPage study history & resume', () => {
     }
 
     const ue = userEvent.setup();
-    render(
-      <AppProvider
-        authRepository={fx.authRepo}
-        quizRepository={fx.quizRepo}
-        studyRepository={fx.studyRepo}
-      >
-        <MemoryRouter initialEntries={[`/quiz/${fx.quiz.id}`]}>
-          <Switcher targetQuizId={secondQuiz.id} />
-          <Routes>
-            <Route path="/quiz/:quizId" element={<QuizPlayPage />} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
+    renderWithApp(
+      <>
+        <Switcher targetQuizId={secondQuiz.id} />
+        <Routes>
+          <Route path="/quiz/:quizId" element={<QuizPlayPage />} />
+        </Routes>
+      </>,
+      { repositories: fx.repositories, initialEntries: [`/quiz/${fx.quiz.id}`] },
     );
 
     await waitForSetup();

@@ -1,10 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  LocalAuthRepository,
-  LocalQuizRepository,
-} from '../repositories/localStorageRepositories';
+import { buildQuestion } from '../test/fixtures';
+import { createTestRepositories, seedQuiz, signUpUser } from '../test/repositories';
 import { ShareQuizModal } from './ShareQuizModal';
 
 describe('ShareQuizModal', () => {
@@ -14,22 +12,11 @@ describe('ShareQuizModal', () => {
 
   it('creates share link, renders QR code SVG image, copies URL, and downloads QR', async () => {
     const user = userEvent.setup();
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    const owner = await authRepo.signUp('share-owner@example.com', 'password123');
-    const quiz = await quizRepo.create(owner.id, {
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories, 'share-owner@example.com');
+    const quiz = await seedQuiz(repositories, owner.id, {
       title: 'QR共有クイズ',
-      questions: [
-        {
-          question: 'Q1',
-          choice1: 'A',
-          choice2: 'B',
-          choice3: null,
-          choice4: null,
-          correctAnswers: [1],
-          explanation: null,
-        },
-      ],
+      questions: [buildQuestion()],
     });
 
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -57,7 +44,7 @@ describe('ShareQuizModal', () => {
         <ShareQuizModal
           quiz={{ id: quiz.id, title: quiz.title, questionCount: quiz.questions.length }}
           userId={owner.id}
-          quizRepository={quizRepo}
+          quizRepository={repositories.quizRepository}
           onClose={vi.fn()}
         />,
       );
@@ -94,29 +81,18 @@ describe('ShareQuizModal', () => {
 
   it('regenerates, stops, and resumes sharing', async () => {
     const user = userEvent.setup();
-    const authRepo = new LocalAuthRepository();
-    const quizRepo = new LocalQuizRepository();
-    const owner = await authRepo.signUp('share-owner2@example.com', 'password123');
-    const quiz = await quizRepo.create(owner.id, {
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories, 'share-owner2@example.com');
+    const quiz = await seedQuiz(repositories, owner.id, {
       title: '管理テスト問題集',
-      questions: [
-        {
-          question: 'Q1',
-          choice1: 'A',
-          choice2: 'B',
-          choice3: null,
-          choice4: null,
-          correctAnswers: [1],
-          explanation: null,
-        },
-      ],
+      questions: [buildQuestion()],
     });
 
     render(
       <ShareQuizModal
         quiz={{ id: quiz.id, title: quiz.title, questionCount: quiz.questions.length }}
         userId={owner.id}
-        quizRepository={quizRepo}
+        quizRepository={repositories.quizRepository}
         onClose={vi.fn()}
       />,
     );

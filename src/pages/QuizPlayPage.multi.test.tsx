@@ -1,17 +1,13 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppProvider } from '../context/AppContext';
 import type { ParsedQuestion } from '../domain/types';
-import {
-  LocalAuthRepository,
-  LocalQuizRepository,
-} from '../repositories/localStorageRepositories';
-import { LocalStudyRepository } from '../repositories/localStudyRepository';
+import { buildQuestion } from '../test/fixtures';
+import { renderRoutes } from '../test/renderWithApp';
+import { createTestRepositories, seedQuiz, signUpUser } from '../test/repositories';
 import { QuizPlayPage } from './QuizPlayPage';
 
-const MULTI: ParsedQuestion = {
+const MULTI = buildQuestion({
   question: '偶数はどれですか？',
   choice1: '二',
   choice2: '三',
@@ -19,42 +15,28 @@ const MULTI: ParsedQuestion = {
   choice4: '五',
   correctAnswers: [1, 3],
   explanation: '二と四が偶数です。',
-};
-const SINGLE: ParsedQuestion = {
-  question: '日本の首都は？',
-  choice1: '東京',
-  choice2: '大阪',
-  choice3: null,
-  choice4: null,
-  correctAnswers: [1],
-  explanation: null,
-};
+});
+const SINGLE = buildQuestion({ question: '日本の首都は？', choice1: '東京', choice2: '大阪' });
 
 async function setup(questions: ParsedQuestion[] = [MULTI, SINGLE]) {
-  const authRepo = new LocalAuthRepository();
-  const quizRepo = new LocalQuizRepository();
-  const studyRepo = new LocalStudyRepository();
-  const user = await authRepo.signUp('multi@example.com', 'password123');
-  const quiz = await quizRepo.create(user.id, { title: '複数正解テスト', questions });
+  const repositories = createTestRepositories();
+  const user = await signUpUser(repositories, 'multi@example.com');
+  const quiz = await seedQuiz(repositories, user.id, { title: '複数正解テスト', questions });
   const ue = userEvent.setup();
 
   const open = async () => {
-    const view = render(
-      <AppProvider authRepository={authRepo} quizRepository={quizRepo} studyRepository={studyRepo}>
-        <MemoryRouter initialEntries={[`/quiz/${quiz.id}`]}>
-          <Routes>
-            <Route path="/quiz/:quizId" element={<QuizPlayPage />} />
-          </Routes>
-        </MemoryRouter>
-      </AppProvider>,
+    const view = renderRoutes(
+      { '/quiz/:quizId': <QuizPlayPage /> },
+      { repositories, initialEntries: [`/quiz/${quiz.id}`] },
     );
     await screen.findByRole('heading', { level: 1, name: '複数正解テスト' });
     return view;
   };
-  const stats = () => studyRepo.listStats(user.id, quiz.id);
-  const session = () => studyRepo.getSession(user.id, quiz.id);
+  const { studyRepository } = repositories;
+  const stats = () => studyRepository.listStats(user.id, quiz.id);
+  const session = () => studyRepository.getSession(user.id, quiz.id);
 
-  return { ue, open, quiz, user, studyRepo, stats, session };
+  return { ue, open, quiz, user, stats, session };
 }
 
 const button = (name: string) => screen.getByRole('button', { name });
