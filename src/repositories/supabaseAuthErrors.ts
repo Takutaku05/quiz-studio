@@ -46,7 +46,7 @@ export function toAuthErrorMessage(message: string): string {
 }
 
 export const OAUTH_REQUEST_EXPIRED_MESSAGE =
-  '連携の受付が見つからないか、期限が切れています。ChatGPT から連携をやり直してください。';
+  '連携の受付が見つからないか、期限が切れています。ChatGPT や Claude から連携をやり直してください。';
 
 /** Map errors from the OAuth consent endpoints to user-friendly Japanese messages. */
 export function toOAuthConsentErrorMessage(error: { code?: string } | null): string {
