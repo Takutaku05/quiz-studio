@@ -9,7 +9,7 @@
 - **DB (`supabase/migrations/20261118000000_create_study_history.sql`)**:
   - `question_stats`（主キー `(user_id, question_id)`）と `quiz_sessions`（主キー `(user_id, quiz_id)`、`target_filter` 列付き）。
   - RLS は本人のみ。INSERT / UPDATE の `with check` で、問題集が本人のものであること（`question_stats` は加えて問題がその問題集に属すること）を確認する。
-  - `record_question_answer(p_quiz_id, p_question_id, p_is_correct)`：`security invoker`、`insert ... on conflict do update` で1クエリ加算。
+  - `record_question_answer(p_quiz_id, p_question_id, p_is_correct)`：`security invoker`、`insert ... on conflict do update` で1クエリ加算。Issue #45 で `p_answer_id` を追加し、再送された解答を1回だけ数える。
 - **LocalStorage**: キー `csv_quiz_studio_question_stats` / `csv_quiz_studio_quiz_sessions`。`LocalQuizRepository.delete` で該当問題集の成績・セッションも削除する（Supabase の `on delete cascade` 相当）。
 
 ## Interfaces

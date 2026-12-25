@@ -1,6 +1,6 @@
 # 要件定義書（System Requirements Document）
 
-> 最終更新: 2026-12-25（パスキーが未登録の人に、ログイン後のダッシュボードで一度だけ登録を案内するモーダルを追加（Issue #34）。§2.1・§3.3。ログイン画面のメール欄の入力候補からパスキーでログインできるように変更（Issue #10）。§2.1・§3.3。共有モーダルを切り替えた・閉じた後に届いた応答の扱いと、背景クリックで閉じる条件を追加（Issue #52・#39）。§2.1。クイズプレイ画面で問題集の取得に失敗したときの表示を追加（Issue #56）。§2.1。ダッシュボードの一覧の取得・削除・ログアウトに失敗したときの表示を追加（Issue #54）。§2.1。2026-12-22: 1問に複数の正解を設定できるように変更（Issue #48）。§2.1・§3.1・§3.2・§3.5。2026-12-21: ダッシュボードは問題本文を取得せず、問題数と、DB 側で集計した問題集ごとの苦手問題数だけを取得するように変更（Issue #46）。2026-11-20: ホーム画面に追加して standalone 表示で使える PWA 化と、スマホ・iPad 向けの「ホーム画面に追加」案内を反映。詳細は `docs/requirements-pwa.md`。「AIで問題集を作る」導線は `docs/requirements-chatgpt-import.md`、学習履歴・途中再開は `docs/requirements-review-and-resume.md`）
+> 最終更新: 2026-12-25（パスキーが未登録の人に、ログイン後のダッシュボードで一度だけ登録を案内するモーダルを追加（Issue #34）。§2.1・§3.3。学習記録の保存に失敗したときの自動再試行と、同じ解答を二重に数えない仕組みを追加（Issue #45）。§2.1・§3.5。ログイン画面のメール欄の入力候補からパスキーでログインできるように変更（Issue #10）。§2.1・§3.3。共有モーダルを切り替えた・閉じた後に届いた応答の扱いと、背景クリックで閉じる条件を追加（Issue #52・#39）。§2.1。クイズプレイ画面で問題集の取得に失敗したときの表示を追加（Issue #56）。§2.1。ダッシュボードの一覧の取得・削除・ログアウトに失敗したときの表示を追加（Issue #54）。§2.1。2026-12-22: 1問に複数の正解を設定できるように変更（Issue #48）。§2.1・§3.1・§3.2・§3.5。2026-12-21: ダッシュボードは問題本文を取得せず、問題数と、DB 側で集計した問題集ごとの苦手問題数だけを取得するように変更（Issue #46）。2026-11-20: ホーム画面に追加して standalone 表示で使える PWA 化と、スマホ・iPad 向けの「ホーム画面に追加」案内を反映。詳細は `docs/requirements-pwa.md`。「AIで問題集を作る」導線は `docs/requirements-chatgpt-import.md`、学習履歴・途中再開は `docs/requirements-review-and-resume.md`）
 
 ## 1. システムアーキテクチャ構成
 
@@ -128,6 +128,8 @@
      * **問題集の取得に失敗した**（Issue #56）：「問題集を読み込めませんでした」と「再読み込み」ボタンを表示する。「再読み込み」で問題集・成績・中断中のセッションを取得し直す。
 
    * 成績・中断中のセッションだけを取得できなかった場合は、エラーを表示せず、無いものとしてプレイできるようにする。
+
+   * 学習記録（成績・途中経過）の保存に失敗したときは、プレイを止めずに自動で最大2回再試行する。それでも失敗した場合だけ「学習記録を保存できませんでした」の警告を表示し、その後の保存が成功したら自動で消す（Issue #45）。詳細は `docs/requirements-review-and-resume.md` §3.1 を参照。
 
 ### 2.2 ルーティングと認証ガード
 
@@ -333,7 +335,7 @@ CSV・Excel（`.xlsx`）・JSON（`.json`）・テキスト貼り付け（CSV / 
 | `questions` | `id`, `quiz_id`, `order_index`, `question`, `choice1`〜`choice4`, `answer`, `correct_answers`, `explanation` | 問題。正解番号は `correct_answers`（`smallint[]`、昇順・重複なし・1〜4）を正とする。`answer` は先頭の正解番号で、旧バージョンの画面のために残している |
 | `quiz_shares` | `id`, `quiz_id`（一意）, `owner_id`, `token`（一意）, `is_active`, `created_at`, `updated_at` | 問題集ごとの共有設定（1問題集につき1件） |
 | `quiz_share_imports` | `id`, `share_id`, `recipient_user_id`, `imported_quiz_id`, `imported_at`（`share_id` と `recipient_user_id` の組で一意） | 共有ごとのインポート履歴 |
-| `question_stats` | `user_id`, `quiz_id`, `question_id`, `attempts_count`, `correct_count`, `last_is_correct`, `last_answered_at`（`user_id` と `question_id` の組が主キー） | 問題ごとの累積成績 |
+| `question_stats` | `user_id`, `quiz_id`, `question_id`, `attempts_count`, `correct_count`, `last_is_correct`, `last_answered_at`, `recent_answer_ids`（`user_id` と `question_id` の組が主キー） | 問題ごとの累積成績 |
 | `quiz_sessions` | `user_id`, `quiz_id`, `mode`, `target_filter`, `shuffle_questions`, `shuffle_choices`, `question_ids`, `choices_order`, `answers`（問題IDごとの選んだ番号の配列。旧形式の数値1つも読み込める）, `current_index`, `updated_at`（`user_id` と `quiz_id` の組が主キー） | 問題集ごとの中断セッション（1件） |
 
 #### アクセス制御（RLS）
@@ -352,7 +354,7 @@ CSV・Excel（`.xlsx`）・JSON（`.json`）・テキスト貼り付け（CSV / 
 | `enable_quiz_share` / `disable_quiz_share` / `regenerate_quiz_share` | ログインユーザー（自分の問題集のみ） | 共有の有効化・停止・トークン再発行 |
 | `get_shared_quiz_summary` | 未ログイン含む全員 | 有効なトークンから問題集のタイトルと問題数のみを返す（問題本文は返さない） |
 | `import_shared_quiz` | ログインユーザー | 共有問題集を呼び出したユーザーのアカウントへコピーする（複数の正解も引き継ぐ） |
-| `record_question_answer` | ログインユーザー（自分の問題のみ） | 1問の正誤を累積成績に加算する |
+| `record_question_answer` | ログインユーザー（自分の問題のみ） | 1問の正誤を累積成績に加算する。解答 ID を渡すと、同じ解答は再送されても1回だけ数える |
 | `list_quiz_weak_summaries` | ログインユーザー（自分の成績のみ） | 問題集ごとに回答済みの問題数と苦手（正答率60%以下）の問題数を集計して返す |
 
 ### 3.6 PWA（ホーム画面に追加）仕様

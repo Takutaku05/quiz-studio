@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeSessionAnswers } from '../domain/quizSession';
+import { PermanentWriteError } from '../lib/writeQueue';
 import type {
   AnswerNumber,
   QuestionStat,
@@ -48,6 +49,23 @@ const SESSION_COLUMNS =
 /** Postgres "invalid_text_representation" — e.g. a malformed UUID in the URL. */
 const INVALID_TEXT_REPRESENTATION = '22P02';
 
+/**
+ * 保存の失敗を例外にする。未ログイン・権限なし・入力不正などの 4xx は、再試行しても変わらないものとして扱う。
+ * 408（タイムアウト）と 429（回数制限）は時間をおけば成功しうる。応答が届かなかったときの status は 0。
+ */
+function toWriteError(message: string, status: number): Error {
+  const isPermanent = status >= 400 && status < 500 && status !== 408 && status !== 429;
+  return isPermanent ? new PermanentWriteError(message) : new Error(message);
+}
+
+/** signal が中断されたら、送信中の通信を実際に止める。 */
+function withSignal<T extends { abortSignal(signal: AbortSignal): T }>(
+  request: T,
+  signal: AbortSignal | undefined,
+): T {
+  return signal ? request.abortSignal(signal) : request;
+}
+
 function toQuestionStat(row: QuestionStatRow): QuestionStat {
   return {
     quizId: row.quiz_id,
@@ -77,13 +95,19 @@ function toQuizSession(row: QuizSessionRow): QuizSession {
 export class SupabaseStudyRepository implements StudyRepository {
   constructor(private readonly client: SupabaseClient) {}
 
-  async recordAnswer(_userId: string, input: RecordAnswerInput): Promise<void> {
-    const { error } = await this.client.rpc('record_question_answer', {
+  async recordAnswer(
+    _userId: string,
+    input: RecordAnswerInput,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const request = this.client.rpc('record_question_answer', {
       p_quiz_id: input.quizId,
       p_question_id: input.questionId,
       p_is_correct: input.isCorrect,
+      p_answer_id: input.answerId,
     });
-    if (error) throw new Error(error.message);
+    const { error, status } = await withSignal(request, signal);
+    if (error) throw toWriteError(error.message, status);
   }
 
   async listStats(userId: string, quizId: string): Promise<QuestionStat[]> {
@@ -133,8 +157,12 @@ export class SupabaseStudyRepository implements StudyRepository {
     return ((data ?? []) as QuizSessionRow[]).map(toQuizSession);
   }
 
-  async saveSession(userId: string, session: SaveQuizSessionInput): Promise<void> {
-    const { error } = await this.client.from('quiz_sessions').upsert(
+  async saveSession(
+    userId: string,
+    session: SaveQuizSessionInput,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const request = this.client.from('quiz_sessions').upsert(
       {
         user_id: userId,
         quiz_id: session.quizId,
@@ -150,15 +178,17 @@ export class SupabaseStudyRepository implements StudyRepository {
       },
       { onConflict: 'user_id,quiz_id' },
     );
-    if (error) throw new Error(error.message);
+    const { error, status } = await withSignal(request, signal);
+    if (error) throw toWriteError(error.message, status);
   }
 
-  async deleteSession(userId: string, quizId: string): Promise<void> {
-    const { error } = await this.client
+  async deleteSession(userId: string, quizId: string, signal?: AbortSignal): Promise<void> {
+    const request = this.client
       .from('quiz_sessions')
       .delete()
       .eq('user_id', userId)
       .eq('quiz_id', quizId);
-    if (error) throw new Error(error.message);
+    const { error, status } = await withSignal(request, signal);
+    if (error) throw toWriteError(error.message, status);
   }
 }
