@@ -521,3 +521,68 @@ describe('Supabase share & redirect support', () => {
     });
   });
 });
+
+describe('SupabaseAuthRepository OAuth consent', () => {
+  function oauthRepository(oauth: Record<string, unknown>) {
+    return new SupabaseAuthRepository({ auth: { oauth } } as unknown as SupabaseClient);
+  }
+
+  it('returns the redirect URI of a pending request', async () => {
+    const getAuthorizationDetails = vi.fn().mockResolvedValue({
+      data: {
+        authorization_id: 'auth-1',
+        redirect_uri: 'https://chatgpt.com/connector/oauth/abc',
+        client: { id: 'c1', name: 'ChatGPT' },
+        user: { id: 'u1', email: 'a@example.com' },
+        scope: 'email',
+      },
+      error: null,
+    });
+
+    await expect(
+      oauthRepository({ getAuthorizationDetails }).getOAuthAuthorization('auth-1'),
+    ).resolves.toEqual({
+      status: 'pending',
+      redirectUri: 'https://chatgpt.com/connector/oauth/abc',
+    });
+    expect(getAuthorizationDetails).toHaveBeenCalledWith('auth-1');
+  });
+
+  it('returns the redirect URL when the user already approved the client', async () => {
+    const getAuthorizationDetails = vi.fn().mockResolvedValue({
+      data: { redirect_url: 'https://chatgpt.com/connector/oauth/abc?code=x' },
+      error: null,
+    });
+
+    await expect(
+      oauthRepository({ getAuthorizationDetails }).getOAuthAuthorization('auth-1'),
+    ).resolves.toEqual({
+      status: 'approved',
+      redirectUrl: 'https://chatgpt.com/connector/oauth/abc?code=x',
+    });
+  });
+
+  it.each([
+    ['approve', 'approveAuthorization'],
+    ['deny', 'denyAuthorization'],
+  ] as const)('sends "%s" without letting the SDK redirect the browser', async (decision, method) => {
+    const call = vi.fn().mockResolvedValue({ data: { redirect_url: 'https://next' }, error: null });
+
+    await expect(
+      oauthRepository({ [method]: call }).decideOAuthAuthorization('auth-1', decision),
+    ).resolves.toBe('https://next');
+    expect(call).toHaveBeenCalledWith('auth-1', { skipBrowserRedirect: true });
+  });
+
+  it.each([
+    [{ code: 'oauth_authorization_not_found', message: 'authorization not found' }, '期限が切れています'],
+    [{ code: 'validation_failed', message: 'no longer pending' }, '期限が切れています'],
+    [{ code: 'unexpected_failure', message: 'boom' }, '再読み込み'],
+  ])('maps %o to a Japanese message', async (error, expected) => {
+    const failing = vi.fn().mockResolvedValue({ data: null, error });
+    const repo = oauthRepository({ getAuthorizationDetails: failing, approveAuthorization: failing });
+
+    await expect(repo.getOAuthAuthorization('auth-1')).rejects.toThrow(expected);
+    await expect(repo.decideOAuthAuthorization('auth-1', 'approve')).rejects.toThrow(expected);
+  });
+});

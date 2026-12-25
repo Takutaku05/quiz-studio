@@ -47,6 +47,13 @@ export interface PasskeyCredential {
   lastUsedAt: string | null;
 }
 
+/** 外部アプリからの連携の要求。以前に許可した連携は、確認なしで許可済みになる。 */
+export type OAuthAuthorization =
+  | { status: 'pending'; redirectUri: string }
+  | { status: 'approved'; redirectUrl: string };
+
+export type OAuthDecision = 'approve' | 'deny';
+
 export type QuizMode = 'one_by_one' | 'test';
 
 export interface QuizShare {

@@ -1,10 +1,11 @@
 import type { SupabaseClient, User as SupabaseUser } from '@supabase/supabase-js';
-import type { PasskeyCredential, User } from '../domain/types';
+import type { OAuthAuthorization, OAuthDecision, PasskeyCredential, User } from '../domain/types';
 import { sanitizeRedirectPath } from '../lib/shareRedirect';
 import { normalizeEmail, validateSignUpInput } from './inputValidation';
 import {
   EmailConfirmationRequiredError,
   toAuthErrorMessage,
+  toOAuthConsentErrorMessage,
   toPasskeyErrorMessage,
 } from './supabaseAuthErrors';
 import type { AuthRepository } from './types';
@@ -220,5 +221,28 @@ export class SupabaseAuthRepository implements AuthRepository {
     if (error) {
       throw new Error(toPasskeyErrorMessage(error));
     }
+  }
+
+  async getOAuthAuthorization(authorizationId: string): Promise<OAuthAuthorization> {
+    const { data, error } = await this.client.auth.oauth.getAuthorizationDetails(authorizationId);
+    if (error || !data) throw new Error(toOAuthConsentErrorMessage(error));
+    return 'redirect_url' in data
+      ? { status: 'approved', redirectUrl: data.redirect_url }
+      : { status: 'pending', redirectUri: data.redirect_uri };
+  }
+
+  async decideOAuthAuthorization(
+    authorizationId: string,
+    decision: OAuthDecision,
+  ): Promise<string> {
+    const { oauth } = this.client.auth;
+    // The page checks the URL before leaving the app, so the SDK must not redirect by itself.
+    const options = { skipBrowserRedirect: true };
+    const { data, error } =
+      decision === 'approve'
+        ? await oauth.approveAuthorization(authorizationId, options)
+        : await oauth.denyAuthorization(authorizationId, options);
+    if (error || !data) throw new Error(toOAuthConsentErrorMessage(error));
+    return data.redirect_url;
   }
 }

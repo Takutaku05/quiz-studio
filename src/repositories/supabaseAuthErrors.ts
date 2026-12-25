@@ -45,6 +45,18 @@ export function toAuthErrorMessage(message: string): string {
   return message;
 }
 
+export const OAUTH_REQUEST_EXPIRED_MESSAGE =
+  '連携の受付が見つからないか、期限が切れています。ChatGPT から連携をやり直してください。';
+
+/** Map errors from the OAuth consent endpoints to user-friendly Japanese messages. */
+export function toOAuthConsentErrorMessage(error: { code?: string } | null): string {
+  // validation_failed: the request was already approved or denied.
+  if (error?.code === 'oauth_authorization_not_found' || error?.code === 'validation_failed') {
+    return OAUTH_REQUEST_EXPIRED_MESSAGE;
+  }
+  return '連携の処理に失敗しました。ページを再読み込みして、もう一度お試しください。';
+}
+
 /** Map WebAuthn and Supabase Passkey errors to user-friendly Japanese messages. */
 export function toPasskeyErrorMessage(error: unknown): string {
   if (typeof error === 'string') {

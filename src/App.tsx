@@ -4,6 +4,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { resolvePostAuthRedirect } from './lib/shareRedirect';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
+import { OAuthConsentPage } from './pages/OAuthConsentPage';
 import { QuizPlayPage } from './pages/QuizPlayPage';
 import { ShareImportPage } from './pages/ShareImportPage';
 
@@ -50,6 +51,7 @@ export function AppRoutes() {
         }
       />
       <Route path="/share/:token" element={<ShareImportPage />} />
+      <Route path="/oauth/consent" element={<OAuthConsentPage />} />
       <Route
         path="/"
         element={

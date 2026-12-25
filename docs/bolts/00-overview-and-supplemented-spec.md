@@ -54,3 +54,4 @@ Supabase（Auth + PostgreSQL + RLS）実装と `localStorage` 実装をリポジ
 | Bolt 19 | 複数正解の問題（複数選択） | Domain / DB / Repository / UI | `answer` のカンマ区切り・配列の検証、完全一致の採点、「◯つ選んでください」と確定操作、`correct_answers` 列、旧形式データの読み込み |
 | Bolt 20 | テスト駆動開発の土台 | Test / CI | 画面テストの共通ヘルパー、カバレッジ計測としきい値、未検証だった処理のテスト、テストの書き方（[docs/testing.md](../testing.md)） |
 | Bolt 21 | ChatGPT 接続確認用のテスト MCP サーバー | Infra (Workers) / Domain | 本アプリと別の Worker、`ping` / `add_quiz_test`、既存の検証の再利用、保存・認証なし |
+| Bolt 22 | ChatGPT 連携の許可画面と権限の制限 | DB / Auth / UI | `/oauth/consent`、戻り先の確認、連携アプリの操作を絞る RLS、PGlite による RLS のテスト |

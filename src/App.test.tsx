@@ -145,6 +145,25 @@ describe('App route protection & auth state sync', () => {
     ).toBeInTheDocument();
   });
 
+  it('returns to the ChatGPT consent screen after signing in', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    await signUpUser(repositories, 'consent@example.com');
+    await repositories.authRepository.signOut();
+
+    renderWithApp(<AppRoutes />, {
+      repositories,
+      initialEntries: ['/oauth/consent?authorization_id=auth-1'],
+    });
+
+    await user.type(await screen.findByLabelText('メールアドレス'), 'consent@example.com');
+    await user.type(screen.getByLabelText('パスワード'), 'password123');
+    await user.click(screen.getByRole('button', { name: 'ログイン' }));
+
+    // localStorage 版は連携に対応していないため、許可画面はその旨を表示する
+    expect(await screen.findByRole('alert')).toHaveTextContent('ChatGPT との連携に対応していません');
+  });
+
   it('offers a passkey only after the shared quiz is imported, and keeps the import notice', async () => {
     const user = userEvent.setup();
     const repositories = createTestRepositories();

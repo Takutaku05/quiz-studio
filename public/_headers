@@ -1,0 +1,4 @@
+# 許可画面などを他サイトの枠内に表示させ、気付かないうちに押させる手口を防ぐ
+/*
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY
