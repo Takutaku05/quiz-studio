@@ -24,22 +24,34 @@ const registerButton = () => screen.getByRole('button', { name: 'パスキーを
 const laterButton = () => screen.getByRole('button', { name: 'あとで設定する' });
 
 describe('PasskeyPromptModal', () => {
-  it('explains passkeys and lets the user postpone with the button, Escape, or the backdrop', async () => {
+  it('explains passkeys and lets the user postpone with the button or Escape', async () => {
     const { authRepository, registerPasskey, onClose, user } = setup();
     render(<PasskeyPromptModal authRepository={authRepository} onClose={onClose} />);
 
     const dialog = screen.getByRole('dialog', { name: 'パスキーを登録しませんか？' });
     expect(dialog).toHaveTextContent('「パスキー設定」からいつでも登録できます');
 
-    await user.click(dialog);
-    expect(onClose).not.toHaveBeenCalled();
     await user.click(laterButton());
     expect(onClose).toHaveBeenCalledTimes(1);
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(2);
-    await user.click(dialog.parentElement!);
-    expect(onClose).toHaveBeenCalledTimes(3);
     expect(registerPasskey).not.toHaveBeenCalled();
+  });
+
+  it('stays open on a backdrop click, so a tap meant for the page does not dismiss it unread', async () => {
+    const { authRepository, onClose, user } = setup();
+    render(<PasskeyPromptModal authRepository={authRepository} onClose={onClose} />);
+    const backdrop = screen.getByRole('dialog').parentElement!;
+
+    await user.click(backdrop);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // 背景を押すとフォーカスが外れるが、Tab でダイアログ内に戻る
+    await user.tab();
+    expect(registerButton()).toHaveFocus();
+    await user.click(backdrop);
+    await user.tab({ shift: true });
+    expect(laterButton()).toHaveFocus();
   });
 
   it('registers a passkey and tells the user it worked', async () => {

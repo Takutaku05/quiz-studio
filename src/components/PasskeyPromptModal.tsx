@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { KeyRound } from 'lucide-react';
-import { useBackdropClose } from '../lib/useBackdropClose';
 import type { AuthRepository } from '../repositories/types';
 
 interface PasskeyPromptModalProps {
@@ -11,17 +10,15 @@ interface PasskeyPromptModalProps {
 /**
  * パスキーが未登録の人に、ログイン後に一度だけ登録を勧めるモーダル（Issue #34）。
  * 開いている間だけ描画する。いつ出すかは `usePasskeyPrompt` が決める。
+ *
+ * パスキー設定・問題集共有のモーダルと違い、背景をクリックしても閉じない。一覧の取得後に突然出るため、
+ * 画面を押そうとしたタップが背景に当たり、読まないまま案内済みになるのを防ぐ。
  */
 export function PasskeyPromptModal({ authRepository, onClose }: PasskeyPromptModalProps) {
   const [status, setStatus] = useState<'idle' | 'registering' | 'registered'>('idle');
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const isRegistering = status === 'registering';
-
-  const handleSafeClose = () => {
-    if (!isRegistering) onClose();
-  };
-  const backdropProps = useBackdropClose(handleSafeClose);
 
   useEffect(() => {
     const previousFocus = document.activeElement;
@@ -73,10 +70,7 @@ export function PasskeyPromptModal({ authRepository, onClose }: PasskeyPromptMod
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-      {...backdropProps}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
       <div
         ref={dialogRef}
         role="dialog"
@@ -108,7 +102,7 @@ export function PasskeyPromptModal({ authRepository, onClose }: PasskeyPromptMod
             </p>
             <button
               type="button"
-              onClick={handleSafeClose}
+              onClick={onClose}
               className="w-full rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 px-4 transition-colors cursor-pointer"
             >
               閉じる
@@ -139,7 +133,7 @@ export function PasskeyPromptModal({ authRepository, onClose }: PasskeyPromptMod
               <button
                 type="button"
                 disabled={isRegistering}
-                onClick={handleSafeClose}
+                onClick={onClose}
                 className="w-full rounded-xl border border-slate-200 hover:bg-slate-100 disabled:opacity-50 text-slate-700 text-sm font-medium py-2.5 px-4 transition-colors cursor-pointer disabled:cursor-not-allowed"
               >
                 あとで設定する
