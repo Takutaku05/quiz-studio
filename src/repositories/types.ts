@@ -51,6 +51,10 @@ export interface RecordAnswerInput {
   quizId: string;
   questionId: string;
   isCorrect: boolean;
+  /**
+   * 解答ごとに付ける UUID。同じ ID の解答は、再送されても1回だけ数える。省略すると毎回数える。
+   */
+  answerId?: string;
 }
 
 export interface StudyRepository {

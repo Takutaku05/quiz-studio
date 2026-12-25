@@ -1,6 +1,6 @@
 # テストの進め方
 
-> 最終更新: 2026-12-25（Issue #50 を反映）
+> 最終更新: 2026-12-25（Issue #50・#45 を反映）
 
 Quiz Studio のテストの書き方をまとめる。設計の経緯は [Bolt 20](bolts/bolt-20-test-foundation.md) を参照。
 
@@ -89,6 +89,15 @@ it('shows the saved quiz', async () => {
 
 ```tsx
 vi.spyOn(repositories.quizRepository, 'create').mockRejectedValue(new Error('通信に失敗しました'));
+```
+
+学習記録の保存は、失敗すると時間をおいて自動で再試行する。プレイ画面で保存の失敗を確かめるときは、待ち時間なしの列に差し替える（`QuizPlayPage.saveRetry.test.tsx` を参照）。
+
+```tsx
+vi.mock('../lib/studyWriteQueue', async () => {
+  const { WriteQueue } = await import('../lib/writeQueue');
+  return { studyWriteQueue: new WriteQueue([0, 0]) };
+});
 ```
 
 ### 認証状態の変化を通知する

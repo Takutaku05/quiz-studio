@@ -1,9 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
+import { PermanentWriteError } from '../lib/writeQueue';
 import { SupabaseStudyRepository } from './supabaseStudyRepository';
 
 /** Chainable PostgREST query builder mock that resolves to `result` when awaited. */
-function queryBuilder(result: { data?: unknown; error?: unknown }) {
+function queryBuilder(result: { data?: unknown; error?: unknown; status?: number }) {
   const calls: Array<[string, unknown[]]> = [];
   const builder: Record<string, unknown> = {};
   for (const method of ['select', 'eq', 'upsert', 'delete', 'maybeSingle']) {
@@ -13,7 +14,7 @@ function queryBuilder(result: { data?: unknown; error?: unknown }) {
     });
   }
   builder.then = (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
-    Promise.resolve({ data: result.data ?? null, error: result.error ?? null }).then(resolve, reject);
+    Promise.resolve({ data: result.data ?? null, error: result.error ?? null, status: result.status }).then(resolve, reject);
   return { builder, calls };
 }
 
@@ -55,12 +56,18 @@ describe('Bolt 10: SupabaseStudyRepository', () => {
     const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
     const repo = new SupabaseStudyRepository(clientWith(queryBuilder({}).builder, rpc));
 
-    await repo.recordAnswer('u1', { quizId: 'quiz-1', questionId: 'q1', isCorrect: false });
+    await repo.recordAnswer('u1', {
+      quizId: 'quiz-1',
+      questionId: 'q1',
+      isCorrect: false,
+      answerId: '0b9f2f6e-8a4c-4d0e-9c1b-2f3a4b5c6d7e',
+    });
 
     expect(rpc).toHaveBeenCalledWith('record_question_answer', {
       p_quiz_id: 'quiz-1',
       p_question_id: 'q1',
       p_is_correct: false,
+      p_answer_id: '0b9f2f6e-8a4c-4d0e-9c1b-2f3a4b5c6d7e',
     });
   });
 
@@ -71,6 +78,36 @@ describe('Bolt 10: SupabaseStudyRepository', () => {
     await expect(
       repo.recordAnswer('u1', { quizId: 'quiz-1', questionId: 'q1', isCorrect: true }),
     ).rejects.toThrow('permission denied');
+  });
+
+  // 0 is what the client reports when no response arrived.
+  it.each([
+    [0, false],
+    [500, false],
+    [503, false],
+    [408, false],
+    [429, false],
+    [400, true],
+    [401, true],
+    [403, true],
+    [404, true],
+    [409, true],
+  ])('marks a failed save with status %i as permanent: %s', async (status, permanent) => {
+    const failure = { error: { message: 'save failed' }, status };
+    const rpc = vi.fn().mockResolvedValue({ data: null, ...failure });
+    const repo = new SupabaseStudyRepository(clientWith(queryBuilder(failure).builder, rpc));
+    const { updatedAt: _updatedAt, ...session } = expectedSession;
+
+    const saves = [
+      () => repo.recordAnswer('u1', { quizId: 'quiz-1', questionId: 'q1', isCorrect: true }),
+      () => repo.saveSession('u1', session as Parameters<typeof repo.saveSession>[1]),
+      () => repo.deleteSession('u1', 'quiz-1'),
+    ];
+    for (const save of saves) {
+      const error = await save().catch((reason: unknown) => reason);
+      expect(error).toHaveProperty('message', 'save failed');
+      expect(error instanceof PermanentWriteError).toBe(permanent);
+    }
   });
 
   it('maps stat rows of one quiz', async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -40,6 +40,9 @@ import type {
   QuizSession,
   ReviewFilter,
 } from '../domain/types';
+import { createAnswerId } from '../lib/answerId';
+import { studyWriteQueue } from '../lib/studyWriteQueue';
+import { useSaveWarning } from '../lib/useSaveWarning';
 
 type PlayPhase = 'setup' | 'playing' | 'result';
 
@@ -48,6 +51,14 @@ interface ActiveSessionSettings {
   targetFilter: ReviewFilter;
   shuffleQuestions: boolean;
   shuffleChoices: boolean;
+}
+
+/**
+ * Saving progress always replaces the whole session (and finishing deletes it), so only the
+ * newest write per quiz matters: older ones are dropped instead of being retried.
+ */
+function enqueueSessionWrite(userId: string, quizId: string, write: () => Promise<void>) {
+  return studyWriteQueue.enqueue(`session:${userId}:${quizId}`, write, { overwrites: true });
 }
 
 interface ResultChoicesProps {
@@ -89,7 +100,12 @@ export function QuizPlayPage() {
   const [reloadCount, setReloadCount] = useState(0);
   const [stats, setStats] = useState<QuestionStat[]>([]);
   const [pendingSession, setPendingSession] = useState<QuizSession | null>(null);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const {
+    saveFailed,
+    beginStep: beginSaveStep,
+    reset: resetSaveWarning,
+    track: trackSave,
+  } = useSaveWarning();
 
   // Setup state
   const [phase, setPhase] = useState<PlayPhase>('setup');
@@ -107,10 +123,6 @@ export function QuizPlayPage() {
   const [activeSettings, setActiveSettings] = useState<ActiveSessionSettings | null>(null);
   // One-by-one: the current question was skipped, so its answer is revealed without a pick.
   const [skippedCurrent, setSkippedCurrent] = useState(false);
-
-  // Session writes are chained so that a slow earlier save can never overwrite a later one,
-  // and the final delete always runs after every pending save.
-  const sessionWriteQueue = useRef<Promise<void>>(Promise.resolve());
 
   // After an answer is picked (or confirmed, when several must be picked), bring the "次へ"
   // button into view so small screens don't have to scroll down past the explanation by hand.
@@ -139,7 +151,7 @@ export function QuizPlayPage() {
       setDraftSelection([]);
       setSkippedCurrent(false);
       setActiveSettings(null);
-      setSaveFailed(false);
+      resetSaveWarning();
       setScrollToNextRequest(0);
       setPendingSession(null);
       setLoadFailed(false);
@@ -167,7 +179,9 @@ export function QuizPlayPage() {
       let resumable = loadedSession;
       if (found && loadedSession && !restorePreparedQuestions(found.questions, loadedSession)) {
         resumable = null;
-        studyRepository.deleteSession(userId, quizId).catch(() => undefined);
+        void enqueueSessionWrite(userId, quizId, () =>
+          studyRepository.deleteSession(userId, quizId),
+        );
       }
       setQuiz(found);
       setStats(loadedStats);
@@ -178,18 +192,12 @@ export function QuizPlayPage() {
     return () => {
       active = false;
     };
-  }, [quizId, quizRepository, reloadCount, studyRepository, userId]);
+  }, [quizId, quizRepository, reloadCount, resetSaveWarning, studyRepository, userId]);
 
   const reviewCounts = useMemo(
     () => countReviewTargets(quiz?.questions ?? [], stats),
     [quiz, stats],
   );
-
-  const enqueueSessionWrite = useCallback((write: () => Promise<void>) => {
-    sessionWriteQueue.current = sessionWriteQueue.current
-      .then(write)
-      .catch(() => setSaveFailed(true));
-  }, []);
 
   const persistSession = (
     settings: ActiveSessionSettings,
@@ -199,33 +207,45 @@ export function QuizPlayPage() {
   ) => {
     if (!userId || !quiz) return;
     const quizIdToSave = quiz.id;
-    enqueueSessionWrite(() =>
-      studyRepository.saveSession(userId, {
-        quizId: quizIdToSave,
-        ...settings,
-        ...toSessionSnapshot(prepared),
-        answers: nextAnswers,
-        currentIndex: nextIndex,
-      }),
+    trackSave(
+      enqueueSessionWrite(userId, quizIdToSave, () =>
+        studyRepository.saveSession(userId, {
+          quizId: quizIdToSave,
+          ...settings,
+          ...toSessionSnapshot(prepared),
+          answers: nextAnswers,
+          currentIndex: nextIndex,
+        }),
+      ),
     );
   };
 
   const recordAnswer = (question: Question, isCorrect: boolean) => {
     if (!userId) return;
-    studyRepository
-      .recordAnswer(userId, {
-        quizId: question.quizId,
-        questionId: question.id,
-        isCorrect,
-      })
-      .catch(() => setSaveFailed(true));
+    // Made once per answer and sent again with every retry, so that an answer that was saved
+    // although its response got lost is not counted twice.
+    const answerId = createAnswerId();
+    trackSave(
+      studyWriteQueue.enqueue(`answer:${userId}:${question.id}`, () =>
+        studyRepository.recordAnswer(userId, {
+          quizId: question.quizId,
+          questionId: question.id,
+          isCorrect,
+          answerId,
+        }),
+      ),
+    );
   };
 
   const finishSession = () => {
     setPhase('result');
     if (!userId || !quiz) return;
     const quizIdToDelete = quiz.id;
-    enqueueSessionWrite(() => studyRepository.deleteSession(userId, quizIdToDelete));
+    trackSave(
+      enqueueSessionWrite(userId, quizIdToDelete, () =>
+        studyRepository.deleteSession(userId, quizIdToDelete),
+      ),
+    );
   };
 
   const startSession = (sourceQuestions: readonly Question[], targetFilter: ReviewFilter) => {
@@ -241,7 +261,7 @@ export function QuizPlayPage() {
     setSkippedCurrent(false);
     setActiveSettings(settings);
     setPendingSession(null);
-    setSaveFailed(false);
+    resetSaveWarning();
     setPhase('playing');
     // Starting anew overwrites any interrupted session without asking.
     persistSession(settings, prepared, {}, 0);
@@ -268,7 +288,7 @@ export function QuizPlayPage() {
     setDraftSelection([]);
     setSkippedCurrent(false);
     setPendingSession(null);
-    setSaveFailed(false);
+    resetSaveWarning();
     if (pendingSession.currentIndex >= restored.length) {
       setCurrentIndex(restored.length - 1);
       finishSession();
@@ -381,6 +401,7 @@ export function QuizPlayPage() {
   /** Makes the selection final: this is the only place an answer is recorded and saved. */
   const confirmAnswer = (selection: AnswerNumber[]) => {
     if (!currentQuestion || !activeSettings) return;
+    beginSaveStep();
     const nextAnswers = { ...answers, [currentQuestion.source.id]: selection };
     setAnswers(nextAnswers);
     setDraftSelection([]);
@@ -412,6 +433,8 @@ export function QuizPlayPage() {
     if (mode === 'test') {
       if (!isSelectionComplete) return;
       confirmAnswer(draftSelection);
+    } else {
+      beginSaveStep();
     }
     goToNextQuestion();
   };
@@ -420,6 +443,7 @@ export function QuizPlayPage() {
   // never counts as mastered, and the question stays a review target.
   const handleSkip = () => {
     if (!currentQuestion || !activeSettings || isRevealed) return;
+    beginSaveStep();
     setDraftSelection([]);
     recordAnswer(currentQuestion.source, false);
     persistSession(activeSettings, preparedQuestions, answers, currentIndex + 1);
