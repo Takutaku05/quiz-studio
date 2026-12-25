@@ -35,6 +35,20 @@ function sanitizeFileName(name: string): string {
 /** 終わっていない共有設定の変更。問題集の ID ごとに、最後に始めたものを持つ。 */
 type PendingChanges = Map<string, Promise<QuizShare>>;
 
+/** 変更が終わるまで `pendingChanges` に登録しておく。 */
+function trackChange(
+  pendingChanges: PendingChanges,
+  quizId: string,
+  change: Promise<QuizShare>,
+): Promise<QuizShare> {
+  const clear = () => {
+    pendingChanges.delete(quizId);
+  };
+  pendingChanges.set(quizId, change);
+  change.then(clear, clear);
+  return change;
+}
+
 /**
  * 問題集ごとに `ShareQuizDialog` を作り直す。前の問題集の URL や処理中の表示は残らず、
  * 切り替えた後・閉じた後に届いた応答も、新しい問題集の画面には反映されない。
@@ -106,7 +120,9 @@ function ShareQuizDialog({
         const existing = await quizRepository.getShare(quizId, userId);
         // 確認中に閉じられた問題集の共有リンクを、見えないところで作らない
         if (!active) return;
-        const loaded = existing ?? (await quizRepository.enableShare(quizId, userId));
+        const loaded =
+          existing ??
+          (await trackChange(pendingChanges, quizId, quizRepository.enableShare(quizId, userId)));
         if (active) setShare(loaded);
       } catch (err) {
         if (active) {
@@ -203,16 +219,13 @@ function ShareQuizDialog({
     setError(null);
     setNotice(null);
     if (clearCopied) setCopied(false);
-    const change = action(quizId, userId);
-    pendingChanges.set(quizId, change);
     try {
-      const updated = await change;
+      const updated = await trackChange(pendingChanges, quizId, action(quizId, userId));
       setShare(updated);
       setNotice(successNotice);
     } catch (err) {
       setError(err instanceof Error ? err.message : fallbackError);
     } finally {
-      pendingChanges.delete(quizId);
       setUpdating(false);
     }
   };

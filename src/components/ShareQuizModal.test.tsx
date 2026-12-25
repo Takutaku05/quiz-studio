@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -417,6 +418,88 @@ describe('ShareQuizModal: switching quizzes', () => {
       }
     },
   );
+
+  describe('while the first link is still being created', () => {
+    /** 未共有の問題集を開き、最初の作成が終わる前に閉じて開き直す。 */
+    async function reopenWhileCreating() {
+      const context = await setup();
+      const { quizRepository, owner, show } = context;
+      const quiz = await seedQuiz({ quizRepository }, owner.id, { title: '未共有の問題集' });
+      const gate = deferred<void>();
+      const enable = quizRepository.enableShare.bind(quizRepository);
+      const enableShare = vi
+        .spyOn(quizRepository, 'enableShare')
+        .mockImplementationOnce(async (id, userId) => {
+          await gate.promise;
+          return enable(id, userId);
+        });
+      show(quiz);
+      await waitFor(() => expect(enableShare).toHaveBeenCalledTimes(1));
+      show(null);
+      show(quiz);
+      await act(async () => {});
+      return { ...context, quiz, gate, enableShare };
+    }
+
+    it('waits for it when reopened, so that stopping is not undone later', async () => {
+      const { user, quizRepository, owner, quiz, gate, enableShare } = await reopenWhileCreating();
+      expect(screen.getByText('共有リンクを準備しています...')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '共有を停止' })).not.toBeInTheDocument();
+
+      await act(async () => gate.resolve());
+      await user.click(await screen.findByRole('button', { name: '共有を停止' }));
+
+      expect(await screen.findByText('共有停止中')).toBeInTheDocument();
+      expect((await quizRepository.getShare(quiz.id, owner.id))?.isActive).toBe(false);
+      expect(enableShare).toHaveBeenCalledTimes(1);
+    });
+
+    it('tries again when reopened if it fails', async () => {
+      const { quizRepository, owner, quiz, gate, enableShare } = await reopenWhileCreating();
+
+      await act(async () => gate.reject(new Error('作成に失敗')));
+
+      await waitFor(() => expect(screen.getByLabelText('共有URL')).toBeInTheDocument());
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(enableShare).toHaveBeenCalledTimes(2);
+      expect((await quizRepository.getShare(quiz.id, owner.id))?.isActive).toBe(true);
+    });
+  });
+
+  it('can create the link by reopening after a failure was shown', async () => {
+    const { quizRepository, owner, show } = await setup();
+    const quiz = await seedQuiz({ quizRepository }, owner.id, { title: '未共有の問題集' });
+    vi.spyOn(quizRepository, 'enableShare').mockRejectedValueOnce(new Error('作成に失敗'));
+    show(quiz);
+    expect(await screen.findByRole('alert')).toHaveTextContent('作成に失敗');
+
+    show(null);
+    show(quiz);
+
+    expect(await screen.findByLabelText('共有URL')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('checks and creates the link only once under StrictMode', async () => {
+    const { quizRepository, owner } = await setup();
+    const quiz = await seedQuiz({ quizRepository }, owner.id, { title: '未共有の問題集' });
+    const getShare = vi.spyOn(quizRepository, 'getShare');
+    const enableShare = vi.spyOn(quizRepository, 'enableShare');
+    render(
+      <StrictMode>
+        <ShareQuizModal
+          quiz={{ id: quiz.id, title: quiz.title, questionCount: quiz.questions.length }}
+          userId={owner.id}
+          quizRepository={quizRepository}
+          onClose={vi.fn()}
+        />
+      </StrictMode>,
+    );
+
+    expect(await screen.findByLabelText('共有URL')).toBeInTheDocument();
+    expect(getShare).toHaveBeenCalledTimes(1);
+    expect(enableShare).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('ShareQuizModal: backdrop', () => {
