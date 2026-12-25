@@ -506,7 +506,8 @@ describe('CsvUploadModal: drag and drop', () => {
     render(<CsvUploadModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
     expect(dropZone()).not.toHaveClass('border-indigo-500');
 
-    fireEvent.dragOver(dropZone());
+    // Browsers refuse the drop unless the default of dragover is prevented.
+    expect(fireEvent.dragOver(dropZone())).toBe(false);
     expect(dropZone()).toHaveClass('border-indigo-500');
     fireEvent.dragLeave(dropZone());
     expect(dropZone()).not.toHaveClass('border-indigo-500');

@@ -47,6 +47,8 @@ export function seedQuiz(
 /**
  * 認証状態の変化を、テストの好きなタイミングで通知できる認証リポジトリ。
  * Supabase と同じく、ログイン中なら購読した直後に一度通知し、通知のたびに別の User オブジェクトを渡す。
+ * 認証状態はコンストラクタと `emit` だけで決まり、`signIn` や `signOut` を呼んでも変わらない。
+ * ログイン操作そのものを確かめるときは `LocalAuthRepository` を使う。
  */
 export class EmittingAuthRepository extends LocalAuthRepository {
   private readonly callbacks = new Set<(user: User | null) => void>();

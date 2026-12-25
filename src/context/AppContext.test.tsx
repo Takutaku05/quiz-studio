@@ -45,10 +45,13 @@ function deferred<T>() {
 }
 
 describe('useApp', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('throws outside AppProvider', () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => renderHook(() => useApp())).toThrow('useApp must be used within AppProvider');
-    consoleError.mockRestore();
   });
 
   it('falls back to the localStorage repositories when none are given', async () => {

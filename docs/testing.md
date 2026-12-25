@@ -46,7 +46,7 @@ Quiz Studio のテストの書き方をまとめる。設計の経緯は [Bolt 2
 - 要素は、利用者に見えるもの（`getByRole`・`getByLabelText`・`getByText`）で探す。
 - 非同期の表示は `findBy...` か `waitFor` で待つ。通信の後に表示されるものを `getBy...` で探すと、ときどき失敗するテストになる。
 - 2秒後に消える表示などは、フックや関数の単位で `vi.useFakeTimers()` を使って確かめる。
-- `vi.stubGlobal`・`vi.useFakeTimers`、モジュールへの `vi.spyOn` は `afterEach` で元に戻す。テストごとに作るリポジトリへの `vi.spyOn` は戻さなくてよい。
+- `vi.stubGlobal`・`vi.useFakeTimers`、`console` やモジュールへの `vi.spyOn` は、`afterEach` か `try` / `finally` で元に戻す（途中で失敗しても、次のテストに影響させないため）。テストごとに作るリポジトリへの `vi.spyOn` は戻さなくてよい。
 - `localStorage` と描画した画面は、`src/test/setup.ts` がテストごとに片付ける。
 
 ## 4. 共通ヘルパー（`src/test/`）
@@ -61,7 +61,7 @@ Quiz Studio のテストの書き方をまとめる。設計の経緯は [Bolt 2
 | `seedQuiz(repositories, userId, { title, questions })` | 問題集を保存する。省略すると1問の問題集になる |
 | `renderRoutes(routes, { repositories, initialEntries })` | パスと画面の対応を渡して描画する。`initialEntries` の既定は `['/']` |
 | `renderWithApp(ui, { repositories, initialEntries })` | `<AppRoutes />` など、任意の要素を描画する |
-| `EmittingAuthRepository` | `emit(user)` で認証状態の変化を通知する。Google ログインからの復帰や、別のタブでのログアウトの再現に使う |
+| `EmittingAuthRepository` | `emit(user)` で認証状態の変化を通知する。Google ログインからの復帰や、別のタブでのログアウトの再現に使う。`signIn` / `signOut` には連動しない |
 
 ### 基本の形
 

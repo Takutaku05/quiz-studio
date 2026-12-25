@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ParsedQuestion, User } from '../domain/types';
 import * as csvTemplate from '../domain/csvTemplate';
 import { XLSX_MIME_TYPE } from '../domain/xlsxParser';
@@ -16,6 +16,10 @@ import {
 import { DashboardPage } from './DashboardPage';
 
 describe('Bolt 04: DashboardPage', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('lists quizzes for logged-in user, uploads a new CSV quiz, and deletes a quiz', async () => {
     const user = userEvent.setup();
     const repositories = createTestRepositories();
@@ -132,9 +136,6 @@ describe('Bolt 04: DashboardPage', () => {
     await user.click(emptyCsvBtn);
     await user.click(headerCsvBtn);
     expect(downloadCsvSpy).toHaveBeenCalledTimes(2);
-
-    downloadXlsxSpy.mockRestore();
-    downloadCsvSpy.mockRestore();
   });
 
   it('shows error alert when downloading Excel template fails and allows dismissing it', async () => {
