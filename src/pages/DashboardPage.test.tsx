@@ -1,5 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ParsedQuestion, User } from '../domain/types';
 import * as csvTemplate from '../domain/csvTemplate';
@@ -14,6 +14,17 @@ import {
   signUpUser,
 } from '../test/repositories';
 import { DashboardPage } from './DashboardPage';
+
+/** 開いているアップロードモーダルで、1問の CSV を選んで保存する。タイトルはファイル名になる。 */
+async function saveCsvQuiz(user: UserEvent, title: string): Promise<void> {
+  const csv = 'question,choice1,choice2,choice3,choice4,answer,explanation\nQ1,A,B,,,1,';
+  await user.upload(
+    screen.getByLabelText('ファイルを選択'),
+    new File([csv], `${title}.csv`, { type: 'text/csv' }),
+  );
+  await screen.findByText('1問の問題を読み込みました。');
+  await user.click(screen.getByRole('button', { name: '保存' }));
+}
 
 describe('Bolt 04: DashboardPage', () => {
   afterEach(() => {
@@ -511,6 +522,158 @@ describe('DashboardPage: sign out', () => {
 });
 
 describe('DashboardPage: failures', () => {
+  it('shows a load error instead of the empty state, and recovers with the reload button', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories);
+    await seedQuiz(repositories, owner.id, { title: '消えていない問題集' });
+    vi.spyOn(repositories.quizRepository, 'listSummariesByUser')
+      .mockRejectedValueOnce(new Error('Failed to fetch'))
+      .mockRejectedValueOnce(new Error('Failed to fetch'));
+    renderRoutes({ '/': <DashboardPage /> }, { repositories });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('問題集を読み込めませんでした');
+    expect(screen.queryByText('まだ問題集がありません')).not.toBeInTheDocument();
+
+    // The first retry fails too: the error comes back and can be retried again.
+    await user.click(screen.getByRole('button', { name: '再読み込み' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('問題集を読み込めませんでした');
+
+    await user.click(screen.getByRole('button', { name: '再読み込み' }));
+    expect(await screen.findByRole('heading', { name: '消えていない問題集' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not let an older failed load hide a list that was loaded after it', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    await signUpUser(repositories);
+    let failFirstLoad = (_reason: Error) => {};
+    vi.spyOn(repositories.quizRepository, 'listSummariesByUser').mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failFirstLoad = reject;
+        }),
+    );
+    renderRoutes({ '/': <DashboardPage /> }, { repositories });
+
+    // Save a quiz while the first load is still pending; saving loads the list again.
+    await user.click(await screen.findByRole('button', { name: '新規問題集アップロード' }));
+    await saveCsvQuiz(user, '後から読み込んだ問題集');
+    expect(
+      await screen.findByRole('heading', { name: '後から読み込んだ問題集' }),
+    ).toBeInTheDocument();
+
+    await act(async () => failFirstLoad(new Error('Failed to fetch')));
+
+    expect(screen.getByRole('heading', { name: '後から読み込んだ問題集' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('treats a saved quiz as saved even when the list cannot be loaded afterwards', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories);
+    await seedQuiz(repositories, owner.id, { title: '既存の問題集' });
+    renderRoutes({ '/': <DashboardPage /> }, { repositories });
+    await screen.findByRole('heading', { name: '既存の問題集' });
+    vi.spyOn(repositories.quizRepository, 'listSummariesByUser').mockRejectedValueOnce(
+      new Error('Failed to fetch'),
+    );
+
+    await user.click(screen.getByRole('button', { name: '新規問題集アップロード' }));
+    await saveCsvQuiz(user, '保存できた問題集');
+
+    expect(await screen.findByText('問題集を読み込めませんでした')).toBeInTheDocument();
+    // An open dialog would invite saving the same quiz twice.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '再読み込み' }));
+    expect(await screen.findByRole('heading', { name: '保存できた問題集' })).toBeInTheDocument();
+  });
+
+  it('keeps the quiz and says so when it cannot be deleted, and allows retrying', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories);
+    await seedQuiz(repositories, owner.id, { title: '削除する問題集' });
+    vi.spyOn(repositories.quizRepository, 'delete').mockRejectedValueOnce(
+      new Error('Failed to fetch'),
+    );
+    renderRoutes({ '/': <DashboardPage /> }, { repositories });
+
+    await user.click(await screen.findByRole('button', { name: '削除' }));
+    await user.click(screen.getByRole('button', { name: '削除を確定' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('問題集を削除できませんでした');
+    expect(screen.getByRole('heading', { name: '削除する問題集' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '削除を確定' }));
+    expect(await screen.findByText('まだ問題集がありません')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not report a failed deletion when only the list cannot be loaded afterwards', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories);
+    await seedQuiz(repositories, owner.id, { title: '削除できた問題集' });
+    renderRoutes({ '/': <DashboardPage /> }, { repositories });
+    await user.click(await screen.findByRole('button', { name: '削除' }));
+    vi.spyOn(repositories.quizRepository, 'listSummariesByUser').mockRejectedValueOnce(
+      new Error('Failed to fetch'),
+    );
+
+    await user.click(screen.getByRole('button', { name: '削除を確定' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('問題集を読み込めませんでした');
+    expect(screen.queryByText(/削除できませんでした/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '削除できた問題集' })).not.toBeInTheDocument();
+  });
+
+  it('stays on the dashboard and says so when signing out fails, and allows retrying', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories);
+    await seedQuiz(repositories, owner.id, { title: '残っている問題集' });
+    vi.spyOn(repositories.authRepository, 'signOut').mockRejectedValueOnce(
+      new Error('Failed to fetch'),
+    );
+    renderRoutes({ '/': <DashboardPage />, '/login': <div>Login Screen</div> }, { repositories });
+    await screen.findByRole('heading', { name: '残っている問題集' });
+
+    await user.click(screen.getByRole('button', { name: 'ログアウト' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('ログアウトできませんでした');
+    expect(screen.getByRole('heading', { name: '残っている問題集' })).toBeInTheDocument();
+    expect(screen.queryByText('Login Screen')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'ログアウト' }));
+    expect(await screen.findByText('Login Screen')).toBeInTheDocument();
+  });
+
+  it('shows only the latest failure, and lets the user dismiss it', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories);
+    await seedQuiz(repositories, owner.id);
+    vi.spyOn(repositories.quizRepository, 'delete').mockRejectedValue(new Error('Failed to fetch'));
+    vi.spyOn(repositories.authRepository, 'signOut').mockRejectedValue(
+      new Error('Failed to fetch'),
+    );
+    renderRoutes({ '/': <DashboardPage /> }, { repositories });
+    await user.click(await screen.findByRole('button', { name: '削除' }));
+    await user.click(screen.getByRole('button', { name: '削除を確定' }));
+    expect(await screen.findByText(/削除できませんでした/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'ログアウト' }));
+    expect(await screen.findByText(/ログアウトできませんでした/)).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'エラー通知を閉じる' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('keeps the upload dialog open with the reason when a quiz cannot be saved', async () => {
     const user = userEvent.setup();
     const repositories = createTestRepositories();
@@ -523,13 +686,7 @@ describe('DashboardPage: failures', () => {
     await screen.findByText('既存の問題集');
 
     await user.click(screen.getByRole('button', { name: '新規問題集アップロード' }));
-    const csv = 'question,choice1,choice2,choice3,choice4,answer,explanation\nQ1,A,B,,,1,';
-    await user.upload(
-      screen.getByLabelText('ファイルを選択'),
-      new File([csv], '保存できない.csv', { type: 'text/csv' }),
-    );
-    await screen.findByText('1問の問題を読み込みました。');
-    await user.click(screen.getByRole('button', { name: '保存' }));
+    await saveCsvQuiz(user, '保存できない');
 
     const dialog = screen.getByRole('dialog', { name: '新規問題集アップロード' });
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
