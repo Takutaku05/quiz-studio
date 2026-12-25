@@ -75,15 +75,16 @@ Supabase Auth の OAuth 2.1 サーバー機能（ベータ）を使う。
 - **ツール**: `add_quiz`（書き込み）の1つ。`title` と `questions` を受け取り、本人の新しい問題集として保存して、問題集の URL を返す。
   - `questions` の各要素は `question`、`choice1`、`choice2`、`choice3?`、`choice4?`、`answer`、`explanation?`。`answer` は正解番号の配列（`[1]`、`[1, 3]`）とする。
   - 検証は本アプリと共通（要件定義書 3.1.4）。不正なら何も保存せず、「2問目: 選択肢2(choice2)が必須です。」のように何問目をどう直すかを返す。
-  - 保存に失敗したときは、保存できなかったことだけを伝える。DB のエラーの詳細は返さず、サーバーのログに残す。
+  - 保存に失敗したときは、保存できなかったことを伝え、同じ問題集が無いことを確かめてからやり直すように案内する（保存できたのに応答だけが届かなかった場合に、二重に保存しないため）。DB のエラーの詳細は返さず、サーバーのログに残す。
   - 同じ内容で2回呼ばれると、2つの問題集ができる。
 - **認証**: すべてのリクエストに、Supabase Auth が連携アプリに発行したトークンを求める。
   - 署名（Supabase の公開鍵）、発行元、`aud`（`authenticated`）、期限を確かめる。通常のログインのトークン（`client_id` が無いもの）は受け付けない。
+  - MCP の認可仕様は、サーバー専用の `aud` を持つトークンだけを受け付け、上流にそのまま渡さないことを求めている。Supabase のトークンの `aud` は共通の `authenticated` なので、この点は満たさない。同じトークンで Supabase を直接呼んでもできることは同じで、3.3 の制限と許可画面の戻り先の確認で守れるため、Supabase の MCP 向けの案内と同じ構成にする。
   - トークンが無い・無効・期限切れのときは 401 を返し、`WWW-Authenticate` ヘッダーでログイン先の情報（`/.well-known/oauth-protected-resource`）を案内する。ChatGPT はこれを見て再ログインを促す。
   - Supabase の公開鍵を取得できないなど、確認そのものができないときは 500 を返す（再ログインでは直らないため、401 にしない）。
 - **保存**: 受け取ったトークンのまま Supabase に保存する。サーバーは特別な権限の鍵を持たないため、できる操作は 3.3 の制限の範囲に収まる。
 - **制限**: `/mcp` と `/.well-known/oauth-protected-resource`（`/mcp` 付きも）以外は 404、1 MiB を超えるリクエストは 413 を返す。問題の内容はログに出さない。
-- **接続先の設定**: Supabase の URL と公開鍵は、本アプリと同じ `.env.local` から渡し、リポジトリには書かない。
+- **接続先の設定**: Supabase の URL と公開鍵は、本アプリと同じ `.env.local` から渡し、リポジトリには書かない。`.env.local` の変数はすべて Worker に送られるため、`VITE_SUPABASE_URL` と `VITE_SUPABASE_PUBLISHABLE_KEY` 以外（特に `service_role` キー）を書かない。
 
 #### ChatGPT への登録（Web 版）
 1. <https://chatgpt.com/plugins> の「＋」から「Add custom MCP server」を選ぶ。
@@ -98,8 +99,9 @@ Supabase Auth の OAuth 2.1 サーバー機能（ベータ）を使う。
 2. 許可画面を含むアプリをデプロイする。
 3. Supabase Dashboard の `Authentication -> OAuth Server` で、OAuth サーバーを有効にし、Authorization Path を `/oauth/consent` にする。
    - 許可画面を開くアドレスは `Authentication -> URL Configuration` の Site URL になる。Site URL が公開 URL と違うと、許可画面で「期限が切れています」と表示されることがある。
-4. MCP サーバーをデプロイする（`npm run mcp:deploy`）。
-5. 同じ画面で Dynamic Client Registration を有効にする（ChatGPT がアプリとして自動登録するため）。
+4. Supabase の JWT の署名鍵が、非対称鍵（ES256 / RS256）になっていることを確かめてから、MCP サーバーをデプロイする（`npm run mcp:deploy`）。従来の HS256 のままだと、すべてのトークンが 401 になる。
+5. 手順 3 の画面で Dynamic Client Registration を有効にする（ChatGPT がアプリとして自動登録するため）。
+6. ChatGPT から保存できることを確かめたら、接続確認用の Worker を削除する（`npx wrangler delete quiz-studio-mcp-test`）。名前を省くと本アプリが対象になるため、必ず付ける。
 
 手順 3 と 5 は、MCP サーバーのデプロイの前後にまとめて行ってよい。
 

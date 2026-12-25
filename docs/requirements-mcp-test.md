@@ -2,7 +2,7 @@
 
 > 最終更新: 2026-12-25（Issue #73・#76 を反映）
 
-> **役目を終えた文書**: 確認が済んだため、この Worker は、問題集を保存する MCP サーバー（Issue #76、`docs/requirements-chatgpt-connect.md` §3.4）に置き換えて削除した。以下は当時の記録として残す。
+> **役目を終えた文書**: 確認が済んだため、この Worker は、問題集を保存する MCP サーバー（Issue #76、`docs/requirements-chatgpt-connect.md` §3.4）に置き換える。コードは削除済みで、公開中の Worker は、置き換え先で保存できることを確かめてから §4.4 の手順で削除する。以下は当時の記録として残す。
 >
 > **結果（2026-12-25）**: ChatGPT の Free / Go プランで登録でき、`ping` と `add_quiz_test` の両方が成功した。Web 版で登録したプラグインは、スマホアプリでも使えた。
 
@@ -82,8 +82,10 @@ Issue #73 に、プラン名、登録できたか、`ping` と `add_quiz_test` �
 確認が終わったら、ChatGPT からプラグインを外し、Worker を削除する。
 
 ```bash
-npx wrangler delete --config workers/mcp-test/wrangler.jsonc
+npx wrangler delete quiz-studio-mcp-test
 ```
+
+名前を省くと、本アプリの Worker が対象になる。必ず名前を付ける。
 
 ## 5. 受け入れ条件
 1. MCP クライアントから接続し、`ping` と `add_quiz_test` を呼び出せる。2026-07-28 版と、それより前の版のどちらでも動く。
