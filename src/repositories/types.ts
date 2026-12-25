@@ -10,6 +10,7 @@ import type {
   QuizSession,
   QuizShare,
   QuizSummary,
+  QuizUpdate,
   QuizWeakSummary,
   SaveQuizSessionInput,
   SharedQuizSummary,
@@ -54,6 +55,11 @@ export interface QuizRepository {
   listSummariesByUser(userId: string): Promise<QuizSummary[]>;
   getById(quizId: string, userId: string): Promise<Quiz | null>;
   create(userId: string, input: CreateQuizInput): Promise<Quiz>;
+  /**
+   * 変更をまとめて保存し、新しい版番号を返す。1つでも保存できなければ何も変えない。
+   * 版番号の不一致など、利用者が対処できる失敗では `QuizUpdateError` を投げる。
+   */
+  update(quizId: string, userId: string, update: QuizUpdate): Promise<number>;
   delete(quizId: string, userId: string): Promise<boolean>;
   getShare?(quizId: string, userId: string): Promise<QuizShare | null>;
   enableShare?(quizId: string, userId: string): Promise<QuizShare>;

@@ -6,9 +6,11 @@ import type {
   Quiz,
   QuizShare,
   QuizSummary,
+  QuizUpdate,
   SharedQuizSummary,
 } from '../domain/types';
-import { validateQuizInput } from './inputValidation';
+import { validateQuizInput, validateQuizTitle } from './inputValidation';
+import { QuizUpdateError, type QuizUpdateErrorReason } from './quizUpdateError';
 import type { CreateQuizInput, QuizRepository } from './types';
 
 interface QuestionRow {
@@ -29,6 +31,7 @@ interface QuizRow {
   user_id: string;
   title: string;
   created_at: string;
+  version: number;
   questions: QuestionRow[] | null;
 }
 
@@ -75,7 +78,7 @@ function toQuizSummary(row: QuizSummaryRow): QuizSummary {
 }
 
 const QUIZ_SELECT =
-  'id, user_id, title, created_at, questions(id, quiz_id, order_index, question, choice1, choice2, choice3, choice4, correct_answers, explanation)';
+  'id, user_id, title, created_at, version, questions(id, quiz_id, order_index, question, choice1, choice2, choice3, choice4, correct_answers, explanation)';
 
 function toQuestion(row: QuestionRow): Question {
   return {
@@ -98,11 +101,19 @@ function toQuiz(row: QuizRow): Quiz {
     userId: row.user_id,
     title: row.title,
     createdAt: row.created_at,
+    version: row.version,
     questions: (row.questions ?? [])
       .map(toQuestion)
       .sort((a, b) => a.orderIndex - b.orderIndex),
   };
 }
+
+/** DB 関数 update_quiz が、利用者に見せるために付けるエラーコード。 */
+const UPDATE_ERROR_REASONS: Record<string, QuizUpdateErrorReason> = {
+  PT400: 'invalid',
+  PT404: 'not_found',
+  PT409: 'conflict',
+};
 
 export class SupabaseQuizRepository implements QuizRepository {
   constructor(private readonly client: SupabaseClient) {}
@@ -153,6 +164,25 @@ export class SupabaseQuizRepository implements QuizRepository {
     const created = await this.getById(quizId, userId);
     if (!created) throw new Error('問題集の保存に失敗しました。');
     return created;
+  }
+
+  async update(quizId: string, _userId: string, update: QuizUpdate): Promise<number> {
+    const { data, error } = await this.client.rpc('update_quiz', {
+      p_quiz_id: quizId,
+      p_expected_version: update.expectedVersion,
+      p_title: update.title === undefined ? null : validateQuizTitle(update.title),
+      p_updated: update.updated,
+      p_added: update.added,
+      p_deleted_ids: update.deletedIds,
+    });
+    if (error) {
+      const reason = UPDATE_ERROR_REASONS[error.code];
+      if (reason) throw new QuizUpdateError(reason, error.message);
+      // An invalid UUID cannot belong to any quiz or question.
+      if (error.code === '22P02') throw new QuizUpdateError('not_found');
+      throw new Error(error.message);
+    }
+    return data as number;
   }
 
   async delete(quizId: string, userId: string): Promise<boolean> {

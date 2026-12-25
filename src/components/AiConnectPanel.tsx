@@ -240,7 +240,7 @@ export function AiConnectPanel({ isActive, authRepository, onBusyChange }: AiCon
           </div>
 
           <p className="text-xs text-slate-500 pt-2 border-t border-slate-200">
-            連携アプリに許可されるのは「問題集の閲覧と追加」だけです。既存の問題集の変更・削除、共有、学習履歴の閲覧・変更はできません。
+            連携アプリに許可されるのは「問題集の閲覧・追加・編集」だけです。「薬理の問題集の3問目の解説を直して」のように頼むと、保存済みの問題も直せます（問題の削除を含みます。削除した問題の学習履歴も消えます）。問題集ごとの削除、共有、学習履歴の閲覧・変更はできません。
           </p>
         </div>
       </section>

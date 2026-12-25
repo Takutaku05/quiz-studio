@@ -53,6 +53,7 @@ describe('SupabaseQuizRepository.getById', () => {
       id: 'q1',
       user_id: 'u1',
       title: 'T',
+      version: 3,
       created_at: '2026-01-01T00:00:00Z',
       questions: [
         { id: 'b', quiz_id: 'q1', order_index: 1, question: 'Q2', choice1: 'a', choice2: 'b', choice3: null, choice4: null, correct_answers: [2], explanation: null },
@@ -75,6 +76,8 @@ describe('SupabaseQuizRepository.getById', () => {
     expect(quiz?.questions[0]).toMatchObject({ quizId: 'q1', orderIndex: 0, correctAnswers: [1, 3], explanation: 'e' });
     expect(quiz?.questions[1].correctAnswers).toEqual([2]);
     expect(selected).toContain('correct_answers');
+    expect(selected).toContain('version');
+    expect(quiz?.version).toBe(3);
   });
 
   it('treats an invalid UUID as not found', async () => {

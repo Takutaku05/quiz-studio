@@ -59,6 +59,16 @@ export function purgeLocalStudyData(quizId: string): void {
   if (nextSessions.length !== sessions.length) writeList(STUDY_STORAGE_KEYS.SESSIONS, nextSessions);
 }
 
+/** 1問ごとの削除に合わせて、その問題の成績を消す（DB の on delete cascade 相当）。 */
+export function purgeLocalQuestionStats(questionIds: readonly string[]): void {
+  if (questionIds.length === 0) return;
+  const stats = readList<StoredQuestionStat>(STUDY_STORAGE_KEYS.STATS);
+  writeList(
+    STUDY_STORAGE_KEYS.STATS,
+    stats.filter((s) => !questionIds.includes(s.questionId)),
+  );
+}
+
 export class LocalStudyRepository implements StudyRepository {
   async recordAnswer(userId: string, input: RecordAnswerInput): Promise<void> {
     const stats = readList<StoredQuestionStat>(STUDY_STORAGE_KEYS.STATS);

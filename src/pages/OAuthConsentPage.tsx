@@ -18,9 +18,10 @@ const NOT_ALLOWED_CLIENT_MESSAGE =
 const ALLOWED_ACTIONS = [
   '自分の問題集を見る',
   '問題集を追加する',
+  '問題集を編集する（問題の削除を含む。削除した問題の学習履歴も消えます）',
   '名前・メールアドレスを見る',
 ];
-const DENIED_ACTIONS = ['問題集の変更・削除', '問題集の共有', '学習履歴の閲覧・変更'];
+const DENIED_ACTIONS = ['問題集ごとの削除', '問題集の共有', '学習履歴の閲覧・変更'];
 
 type ConsentState =
   | { phase: 'loading' }

@@ -9,6 +9,7 @@ const quiz: Quiz = {
   userId: 'user-1',
   title: 'T',
   createdAt: '2026-01-01T00:00:00Z',
+  version: 1,
   questions: ['q1', 'q2'].map((id, orderIndex) => ({
     ...buildQuestion({ question: id }),
     id,
