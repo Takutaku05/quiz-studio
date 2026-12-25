@@ -39,6 +39,55 @@ describe('Bolt 10: LocalStudyRepository', () => {
     expect(typeof q1?.lastAnsweredAt).toBe('string');
   });
 
+  it('counts an answer that is sent again only once, even after newer answers', async () => {
+    const repo = new LocalStudyRepository();
+    const answer = { quizId: 'quiz-1', questionId: 'q1' };
+
+    await repo.recordAnswer('u1', { ...answer, isCorrect: false, answerId: 'first' });
+    await repo.recordAnswer('u1', { ...answer, isCorrect: false, answerId: 'first' });
+    expect(await repo.listStats('u1', 'quiz-1')).toEqual([
+      expect.objectContaining({ attemptsCount: 1, correctCount: 0, lastIsCorrect: false }),
+    ]);
+
+    await repo.recordAnswer('u1', { ...answer, isCorrect: true, answerId: 'second' });
+    await repo.recordAnswer('u1', { ...answer, isCorrect: false, answerId: 'first' });
+    expect(await repo.listStats('u1', 'quiz-1')).toEqual([
+      expect.objectContaining({ attemptsCount: 2, correctCount: 1, lastIsCorrect: true }),
+    ]);
+  });
+
+  it('remembers only the last 10 answers of a question and never exposes them', async () => {
+    const repo = new LocalStudyRepository();
+    const answer = { quizId: 'quiz-1', questionId: 'q1', isCorrect: true };
+    for (let i = 1; i <= 11; i += 1) {
+      await repo.recordAnswer('u1', { ...answer, answerId: `answer-${i}` });
+    }
+
+    await repo.recordAnswer('u1', { ...answer, answerId: 'answer-2' });
+    const [stat] = await repo.listStats('u1', 'quiz-1');
+    expect(stat.attemptsCount).toBe(11);
+    expect(Object.keys(stat).sort()).toEqual([
+      'attemptsCount', 'correctCount', 'lastAnsweredAt', 'lastIsCorrect', 'questionId', 'quizId',
+    ]);
+
+    await repo.recordAnswer('u1', { ...answer, answerId: 'answer-1' });
+    expect((await repo.listStats('u1', 'quiz-1'))[0].attemptsCount).toBe(12);
+  });
+
+  it('adds to stats that were saved before answers had an id', async () => {
+    const legacy = {
+      userId: 'u1', quizId: 'quiz-1', questionId: 'q1',
+      attemptsCount: 4, correctCount: 3, lastIsCorrect: true, lastAnsweredAt: '2026-12-01T00:00:00Z',
+    };
+    localStorage.setItem('csv_quiz_studio_question_stats', JSON.stringify([legacy]));
+    const repo = new LocalStudyRepository();
+
+    const answer = { quizId: 'quiz-1', questionId: 'q1', isCorrect: true, answerId: 'first' };
+    await repo.recordAnswer('u1', answer);
+    await repo.recordAnswer('u1', answer);
+    expect((await repo.listStats('u1', 'quiz-1'))[0]).toMatchObject({ attemptsCount: 5, correctCount: 4 });
+  });
+
   it('separates stats by user and by quiz', async () => {
     const repo = new LocalStudyRepository();
     await repo.recordAnswer('u1', { quizId: 'quiz-1', questionId: 'q1', isCorrect: true });

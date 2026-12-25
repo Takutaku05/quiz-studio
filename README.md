@@ -109,6 +109,8 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
    - ダッシュボード用に問題集ごとの回答済み問題数・苦手（正答率60%以下）問題数を集計する `list_quiz_weak_summaries` RPC
 5. `supabase/migrations/20261222000000_add_multiple_correct_answers.sql`
    - `questions.correct_answers`（複数の正解番号）の追加と既存データの移行、`create_quiz_with_questions` / `import_shared_quiz` の対応。**新しい画面をデプロイする前に適用してください**（旧バージョンの画面は適用後もそのまま動きます）
+6. `supabase/migrations/20261225000000_add_answer_id_to_record_question_answer.sql`
+   - 再送された解答を二重に数えないための `question_stats.recent_answer_ids` と、解答 ID を受け取る `record_question_answer`。**新しい画面をデプロイする前に適用してください**（旧バージョンの画面は適用後もそのまま動きます）
 
 ### 2. Google OAuth ログイン設定（任意）
 

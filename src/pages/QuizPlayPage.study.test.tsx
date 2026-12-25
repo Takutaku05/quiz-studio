@@ -8,6 +8,12 @@ import { renderRoutes, renderWithApp } from '../test/renderWithApp';
 import { createTestRepositories, seedQuiz, signUpUser } from '../test/repositories';
 import { QuizPlayPage } from './QuizPlayPage';
 
+// Retries without the real waiting time. The delays are covered by writeQueue.test.ts.
+vi.mock('../lib/studyWriteQueue', async () => {
+  const { WriteQueue } = await import('../lib/writeQueue');
+  return { studyWriteQueue: new WriteQueue({ retryDelaysMs: [0, 0], timeoutMs: 15_000 }) };
+});
+
 async function createFixture(studyRepo = new LocalStudyRepository()) {
   const repositories = createTestRepositories({ studyRepository: studyRepo });
   const user = await signUpUser(repositories, 'player@example.com');

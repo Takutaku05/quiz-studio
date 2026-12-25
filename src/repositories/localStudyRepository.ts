@@ -8,8 +8,13 @@ const STUDY_STORAGE_KEYS = {
   SESSIONS: 'csv_quiz_studio_quiz_sessions',
 } as const;
 
+/** 問題ごとに覚えておく解答 ID の数。DB の record_question_answer と同じ値にする。 */
+const RECENT_ANSWER_ID_LIMIT = 10;
+
 interface StoredQuestionStat extends QuestionStat {
   userId: string;
+  /** 最近数えた解答の ID（新しい順）。Issue #45 より前の行には無い */
+  recentAnswerIds?: string[];
 }
 
 interface StoredQuizSession extends QuizSession {
@@ -31,7 +36,11 @@ function writeList<T>(key: string, value: T[]): void {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
-function toPublicStat({ userId: _userId, ...stat }: StoredQuestionStat): QuestionStat {
+function toPublicStat({
+  userId: _userId,
+  recentAnswerIds: _recentAnswerIds,
+  ...stat
+}: StoredQuestionStat): QuestionStat {
   return stat;
 }
 
@@ -56,6 +65,11 @@ export class LocalStudyRepository implements StudyRepository {
     const now = new Date().toISOString();
     const index = stats.findIndex((s) => s.userId === userId && s.questionId === input.questionId);
     const correctIncrement = input.isCorrect ? 1 : 0;
+    const countedIds = stats[index]?.recentAnswerIds ?? [];
+    if (input.answerId && countedIds.includes(input.answerId)) return;
+    const recentAnswerIds = input.answerId
+      ? [input.answerId, ...countedIds].slice(0, RECENT_ANSWER_ID_LIMIT)
+      : countedIds;
 
     if (index >= 0) {
       const current = stats[index];
@@ -65,6 +79,7 @@ export class LocalStudyRepository implements StudyRepository {
         correctCount: current.correctCount + correctIncrement,
         lastIsCorrect: input.isCorrect,
         lastAnsweredAt: now,
+        recentAnswerIds,
       };
     } else {
       stats.push({
@@ -75,6 +90,7 @@ export class LocalStudyRepository implements StudyRepository {
         correctCount: correctIncrement,
         lastIsCorrect: input.isCorrect,
         lastAnsweredAt: now,
+        recentAnswerIds,
       });
     }
     writeList(STUDY_STORAGE_KEYS.STATS, stats);
