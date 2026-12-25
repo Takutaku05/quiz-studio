@@ -62,7 +62,10 @@ export const QuestionEditor = memo(function QuestionEditor({
         {draft.deleted ? (
           <button
             type="button"
-            onClick={() => change({ deleted: false })}
+            onClick={(event) => {
+              // 「削除」と同じ位置に出るので、ダブルクリックの2回目では取り消さない
+              if (event.detail <= 1) change({ deleted: false });
+            }}
             className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-300 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
             <Undo2 className="w-4 h-4" />
@@ -121,13 +124,14 @@ export const QuestionEditor = memo(function QuestionEditor({
                   onChange={(event) => toggleAnswer(choice.number, event.target.checked)}
                   className="w-5 h-5 shrink-0 accent-indigo-600 cursor-pointer"
                 />
-                <input
-                  type="text"
+                {/* 取り込んだ選択肢には改行が入ることがあり、1行の入力欄では消えてしまう */}
+                <textarea
+                  rows={1}
                   aria-label={`選択肢${choice.number}`}
                   placeholder={`選択肢${choice.number}${choice.optional ? '（任意）' : ''}`}
                   value={draft[choice.field]}
                   onChange={(event) => change({ [choice.field]: event.target.value })}
-                  className={INPUT_CLASS}
+                  className={`${INPUT_CLASS} field-sizing-content resize-none`}
                 />
               </div>
             ))}

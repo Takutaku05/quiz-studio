@@ -32,8 +32,9 @@ const quizSchema = z.object({
 
 const quizIdSchema = z.string().describe('問題集の ID（list_quizzes の quiz_id）');
 
-// 必須の項目に null を許すと、「変えない」のつもりの null と区別できないため、省略だけを認める
-const questionPatchSchema = z.object({
+// 必須の項目に null を許すと、「変えない」のつもりの null と区別できないため、省略だけを認める。
+// 項目名の誤りを黙って捨てると、直っていないのに直したと伝えてしまうため、知らない項目は拒否する
+const questionPatchSchema = z.strictObject({
   question_id: z.string().describe('直す問題の ID（get_quiz の question_id）'),
   question: z.string().optional().describe('新しい問題文。変えないなら省略'),
   choice1: z.string().optional().describe('新しい選択肢1。変えないなら省略'),
@@ -47,7 +48,7 @@ const questionPatchSchema = z.object({
   explanation: z.string().nullable().optional().describe('新しい解説。変えないなら省略、消すなら null'),
 });
 
-const updateSchema = z.object({
+const updateSchema = z.strictObject({
   quiz_id: quizIdSchema,
   version: z.number().int().describe('get_quiz（または前回の update_quiz）が返した version'),
   title: z.string().nullish().describe('新しいタイトル。変えないなら省略'),

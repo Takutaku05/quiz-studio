@@ -24,7 +24,8 @@ function toSaveFailure(error: unknown): SaveFailure {
     return { message: error.message, isConflict: error.reason === 'conflict' };
   }
   return {
-    message: '保存できませんでした。通信環境を確認して、もう一度お試しください。',
+    message:
+      '保存できませんでした。通信環境を確認して、もう一度お試しください。通信が途中で切れたときは、保存が済んでいる場合もあります。',
     isConflict: false,
   };
 }
@@ -48,6 +49,7 @@ export function QuizEditForm({ quiz, onSave, onLeave, onReload }: QuizEditFormPr
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const savingRef = useRef(false);
   const addedCount = useRef(0);
+  const mountedRef = useRef(true);
 
   const hasChanges = hasDraftChanges(quiz, title, drafts);
 
@@ -57,6 +59,13 @@ export function QuizEditForm({ quiz, onSave, onLeave, onReload }: QuizEditFormPr
     window.addEventListener('beforeunload', confirmUnload);
     return () => window.removeEventListener('beforeunload', confirmUnload);
   }, [hasChanges]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const clearQuestionErrors = useCallback((key: string) => {
     setFormError(null);
@@ -116,6 +125,8 @@ export function QuizEditForm({ quiz, onSave, onLeave, onReload }: QuizEditFormPr
 
     savingRef.current = true;
     setSaving(true);
+    // 送った変更は取り消せないので、保存中は破棄を選ばせない
+    setConfirmingLeave(false);
     try {
       await onSave(result.update);
     } catch (error) {
@@ -125,7 +136,8 @@ export function QuizEditForm({ quiz, onSave, onLeave, onReload }: QuizEditFormPr
       return;
     }
     // 成功したら保存中のままにする。画面が移るまでの間に、もう一度送らないため
-    onLeave();
+    // 完了を待たずに別の画面へ移っていたら、その画面から離れさせない
+    if (mountedRef.current) onLeave();
   };
 
   const invalidParts = [
@@ -164,8 +176,9 @@ export function QuizEditForm({ quiz, onSave, onLeave, onReload }: QuizEditFormPr
           ) : (
             <button
               type="button"
+              disabled={saving}
               onClick={() => (hasChanges ? setConfirmingLeave(true) : onLeave())}
-              className="inline-flex items-center gap-1.5 py-2 text-sm text-slate-600 hover:text-slate-900 cursor-pointer"
+              className="inline-flex items-center gap-1.5 py-2 text-sm text-slate-600 hover:text-slate-900 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>ダッシュボードへ戻る</span>

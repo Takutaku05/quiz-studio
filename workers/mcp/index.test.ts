@@ -403,6 +403,13 @@ describe('update_quiz', () => {
     ['an unknown question', { delete_question_ids: [QUIZ_ID] }, `問題 ID「${QUIZ_ID}」は、この問題集にありません。`],
     ['no change', {}, '変更する内容がありません。'],
     ['an old version', { version: 2, title: 'x' }, 'get_quiz で読み直して'],
+    // 知らない項目名を黙って捨てると、直っていないのに直したと伝えてしまう
+    [
+      'a misspelled field',
+      { update_questions: [{ question_id: Q2, explanation: 'x', correct_answers: [2] }] },
+      'correct_answers',
+    ],
+    ['a misspelled change', { title: 'x', delete_questions: [Q1] }, 'delete_questions'],
     // null で「変えない」を表そうとしたときに、必須の項目を消さない
     ['null for a required field', { update_questions: [{ question_id: Q2, question: null }] }, 'question'],
   ])('rejects %s and saves nothing', async (_label, args, message) => {

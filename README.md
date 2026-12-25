@@ -150,7 +150,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 npm run deploy
 ```
 
-ChatGPT・Claude から問題集を保存する MCP サーバー（`workers/mcp/`）は、本アプリとは別の Worker です。Supabase の接続先は `.env.local` から渡します。Fork した場合は `workers/mcp/wrangler.jsonc` の `routes` と `APP_URL` を書き換えてください。
+ChatGPT・Claude から問題集を保存・編集する MCP サーバー（`workers/mcp/`）は、本アプリとは別の Worker です。Supabase の接続先は `.env.local` から渡します。Fork した場合は `workers/mcp/wrangler.jsonc` の `routes` と `APP_URL` を書き換えてください。
 
 ```bash
 npm run mcp:deploy
@@ -167,6 +167,7 @@ npm run mcp:deploy
 ├── src/
 │   ├── components/            # モーダル・共通 UI コンポーネント
 │   │   ├── dashboard/         # DashboardPage の部品（ヘッダー・通知・作成ボタン・問題集カード）
+│   │   ├── quizEdit/          # QuizEditPage の部品（編集フォーム・1問分の入力欄）
 │   │   └── quizPlay/          # QuizPlayPage の部品（読み込み状態・出題設定・出題・結果）
 │   ├── context/               # AppContext (認証状態・Repository 注入)
 │   ├── domain/                # パーサー (CSV/XLSX/JSON)、出題エンジン、復習ロジック
@@ -174,7 +175,7 @@ npm run mcp:deploy
 │   ├── pages/                 # LoginPage / DashboardPage / QuizPlayPage / ShareImportPage
 │   ├── repositories/          # Supabase / localStorage リポジトリ実装とインターフェース
 │   └── test/                  # テストの共通ヘルパー（問題データ・リポジトリ・描画）
-├── workers/mcp/               # ChatGPT・Claude から問題集を保存する MCP サーバー（本アプリとは別の Worker）
+├── workers/mcp/               # ChatGPT・Claude から問題集を保存・編集する MCP サーバー（本アプリとは別の Worker）
 ├── supabase/migrations/       # PostgreSQL テーブル・RLS・RPC マイグレーション
 ├── supabase/tests/            # RLS のテスト（PGlite）
 ├── .env.example               # 環境変数テンプレート

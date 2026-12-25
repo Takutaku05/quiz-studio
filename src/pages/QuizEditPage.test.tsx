@@ -1,6 +1,7 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { Link } from 'react-router-dom';
 import { AppRoutes } from '../App';
 import { QuizUpdateError } from '../repositories/quizUpdateError';
 import { buildQuestion } from '../test/fixtures';
@@ -24,10 +25,16 @@ async function setUp() {
 async function openEditor() {
   const context = await setUp();
   const user = userEvent.setup();
-  renderWithApp(<AppRoutes />, {
-    repositories: context.repositories,
-    initialEntries: [`/quiz/${context.quiz.id}/edit`],
-  });
+  renderWithApp(
+    <>
+      <Link to={`/quiz/${context.quiz.id}`}>別の画面へ</Link>
+      <AppRoutes />
+    </>,
+    {
+      repositories: context.repositories,
+      initialEntries: [`/quiz/${context.quiz.id}/edit`],
+    },
+  );
   await screen.findByRole('heading', { name: '問題集を編集' });
   return { ...context, user };
 }
@@ -224,6 +231,54 @@ describe('QuizEditPage', () => {
 
     await dashboard();
     expect(await readQuiz()).toEqual(quiz);
+  });
+
+  it('cannot be left from the page while saving, and does not navigate after being left', async () => {
+    const { user, repositories } = await openEditor();
+    let finishSaving = () => {};
+    vi.spyOn(repositories.quizRepository, 'update').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishSaving = () => resolve(2);
+        }),
+    );
+    await user.type(screen.getByLabelText('問題集タイトル'), '改');
+    await user.click(screen.getByRole('button', { name: 'ダッシュボードへ戻る' }));
+    await user.click(saveButton());
+
+    expect(screen.queryByRole('button', { name: '変更を破棄して戻る' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ダッシュボードへ戻る' })).toBeDisabled();
+
+    // ブラウザの「戻る」などで、保存の完了を待たずに別の画面へ移ったとき
+    await user.click(screen.getByRole('link', { name: '別の画面へ' }));
+    expect(await screen.findByRole('button', { name: /スタート/ })).toBeInTheDocument();
+    await act(async () => finishSaving());
+    expect(screen.getByRole('button', { name: /スタート/ })).toBeInTheDocument();
+  });
+
+  it('does not take back a deletion on a double click', async () => {
+    const { user } = await openEditor();
+
+    await user.dblClick(screen.getByRole('button', { name: '問題1を削除' }));
+
+    expect(questionGroup(1).getByRole('button', { name: '元に戻す' })).toBeInTheDocument();
+  });
+
+  it('keeps line breaks in a choice', async () => {
+    const { user, repositories, owner } = await openEditor();
+    const other = await seedQuiz(repositories, owner.id, {
+      title: '改行',
+      questions: [buildQuestion({ choice1: '1行目\n2行目' })],
+    });
+    cleanup();
+    renderWithApp(<AppRoutes />, { repositories, initialEntries: [`/quiz/${other.id}/edit`] });
+
+    await user.type(await screen.findByLabelText('選択肢1'), '改');
+    await user.click(saveButton());
+
+    await dashboard();
+    const saved = await repositories.quizRepository.getById(other.id, owner.id);
+    expect(saved?.questions[0].choice1).toBe('1行目\n2行目改');
   });
 
   it('leaves at once without changes', async () => {
