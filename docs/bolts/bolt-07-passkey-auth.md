@@ -11,6 +11,12 @@ Supabase Auth のネイティブパスキー機能（WebAuthn / `@supabase/supab
   - **新規アカウント作成単体には非対応**: Supabase Auth の `registerPasskey()` は「メール確認済み・非匿名の既存ログイン済みセッション」を必須とする。そのため、ユーザーはまずメールアドレス＋パスワードまたは Google OAuth でログインしたうえでダッシュボードからパスキーを登録し、次回以降に `/login` からパスキー単体（Discoverable Credential）でログインする導線とする。
   - **120文字制限 & 名称設定**: `registerPasskey()` 自体は `friendlyName` 引数を取らないため、登録成功後にユーザーが名称を入力している場合は `passkey.update({ passkeyId, friendlyName })` を続けて呼び出す（文字数上限 120 文字を事前検証）。
   - **ブラウザ / オリジン制約**: WebAuthn（`window.PublicKeyCredential` / `navigator.credentials`）は HTTPS（または `localhost`）でのみ動作する。
+- **メール欄の入力候補からのログイン（Conditional UI、Issue #10）**:
+  - ログイン画面を開いている間、裏で `signInWithPasskey({ options: { mediation: 'conditional', signal } })` を実行して、利用者が入力候補からパスキーを選ぶのを待つ。
+  - 待機は利用者が始めた操作ではないため、`AuthRepository.waitForPasskeyAutofill(signal)` は失敗を例外にせず `null` を返す。
+  - `signal` を自分で渡すと SDK は前の待機を止めないため、パスキーのボタンを押したときなどは、先に画面側で中断する（WebAuthn の要求は同時に1つしか出せない）。
+  - 待機の途中で認証のチャレンジが期限切れ（既定 5 分）になると、その後に選んだパスキーは `webauthn_challenge_expired` で失敗する。期限切れのチャレンジがサーバーから削除された後は `webauthn_challenge_not_found` になる。どちらの場合も、もう一度呼び出して待機し直す。この 2 つは利用者がパスキーを選んだ後の検証でだけ返るため、短い間隔で繰り返すことはない。ほかの失敗では、失敗を繰り返さないように待機し直さない。
+  - 認証サーバーへの送信後は中断できない。中断後に成功したときは、呼び出しの結果は使わず、SDK の認証状態の通知（`onAuthStateChange`）だけで画面を切り替える（セッションと画面のユーザーがずれないようにするため）。検証の応答を待つ間に別のアカウントでログインし、その後に応答が届いた場合は、SDK がパスキー側のセッションを保存して通知するため、セッションも画面もパスキー側のアカウントになる。
 - **外部設定要件（手動設定が必要）**:
   - Supabase Dashboard の `Authentication -> Passkeys` を有効化し、以下を設定する：
     - **Relying Party Display Name**: `Quiz Studio`
@@ -28,6 +34,14 @@ Supabase Auth のネイティブパスキー機能（WebAuthn / `@supabase/supab
 2. **ログイン画面 (`/login`)**
    - サインインモード（`signin`）に「パスキーでログイン」ボタンと「ログイン後にダッシュボードのパスキー設定から登録できます」案内を表示する。
    - 認証成功時は `/` へ遷移し、失敗時は `role="alert"` に日本語エラーを表示する。
+   - メール欄の入力候補からのログイン（Issue #10）:
+     - `isConditionalMediationAvailable()` が `true` のブラウザで、サインインモードを表示している間だけ待機する。`LocalAuthRepository` と非対応ブラウザでは待機しない。
+     - メール欄の `autoComplete` は、サインインモードでは `email webauthn`、サインアップモードでは `email` にする。
+     - 待機中も、入力欄とすべてのログインボタンを通常どおり使える。
+     - 画面を離れたとき、サインアップモードへ切り替えたとき、パスワード・Google・「パスキーでログイン」ボタンでログインを始めたときに中断する。
+     - 始めたログインが失敗して画面に残ったとき、サインインモードに戻ったとき、bfcache から復元されたときは、待機し直す。
+     - 中断・期限切れ・失敗ではエラーを表示せず、表示中のエラーも消さない。
+     - 成功時は、ボタンでのログインと同じ遷移先（共有リンク経由なら `/share/<token>`）へ移動する。
 3. **ダッシュボード (`/`) & `PasskeySettingsModal`**
    - ヘッダーに「パスキー設定」ボタンを追加し、クリックで `PasskeySettingsModal` を開く。
    - 登録済みパスキー一覧、新規パスキー登録（任意ラベル入力付き）、名称変更、2段階確認付き削除を提供する。
@@ -37,4 +51,5 @@ Supabase Auth のネイティブパスキー機能（WebAuthn / `@supabase/supab
 1. `src/repositories/supabaseRepositories.test.ts` と `src/repositories/localStorageRepositories.test.ts` にパスキー CRUD・ログイン・エラーマッピング（`NotAllowedError`, `ERROR_CEREMONY_ABORTED`, `ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED`, `webauthn_challenge_expired`, WebAuthn 非対応等）のテストを書く。
 2. `src/pages/LoginPage.test.tsx` にパスキーログイン成功遷移・失敗表示・サインアップモードでの表示制御テストを書く。
 3. `src/components/PasskeySettingsModal.test.tsx` と `src/pages/DashboardPage.test.tsx` に一覧表示・登録・名称変更・確認付き削除・非対応時表示のテストを書く。
-4. 型・リポジトリ・コンテキスト・UI コンポーネントを実装し、全テストとビルドを通す。
+4. メール欄の入力候補（Issue #10）: `supabaseRepositories.test.ts` に対応判定・中断・期限切れでの再待機・失敗時の `null`、`AppContext.test.tsx` に既存エラーの保持と中断後の成功、`LoginPage.test.tsx` に待機の開始・中断・再開と遷移のテストを書く。
+5. 型・リポジトリ・コンテキスト・UI コンポーネントを実装し、全テストとビルドを通す。

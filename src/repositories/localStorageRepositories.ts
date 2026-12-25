@@ -183,6 +183,10 @@ export class LocalAuthRepository implements AuthRepository {
     throw new Error('パスキー認証はSupabase連携時のみ利用できます。');
   }
 
+  async waitForPasskeyAutofill(_signal: AbortSignal): Promise<User | null> {
+    return null;
+  }
+
   async registerPasskey(_friendlyName?: string): Promise<PasskeyCredential> {
     throw new Error('パスキー認証はSupabase連携時のみ利用できます。');
   }

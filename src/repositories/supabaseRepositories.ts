@@ -247,6 +247,15 @@ function validatePasskeyFriendlyName(friendlyName: string, required: boolean): s
   return trimmed;
 }
 
+/**
+ * Codes the server returns for a stale challenge. Expired challenges are eventually deleted,
+ * and are then reported as not found instead of expired.
+ */
+const STALE_PASSKEY_CHALLENGE_CODES = [
+  'webauthn_challenge_expired',
+  'webauthn_challenge_not_found',
+];
+
 /** Map WebAuthn and Supabase Passkey errors to user-friendly Japanese messages. */
 export function toPasskeyErrorMessage(error: unknown): string {
   if (typeof error === 'string') {
@@ -435,6 +444,27 @@ export class SupabaseAuthRepository implements AuthRepository {
       throw new Error(toPasskeyErrorMessage(error ?? '登録済みのパスキーが見つからないか、認証に失敗しました。'));
     }
     return toUser(data.user);
+  }
+
+  async waitForPasskeyAutofill(signal: AbortSignal): Promise<User | null> {
+    try {
+      if (!this.isPasskeySupported()) return null;
+      if (!(await window.PublicKeyCredential.isConditionalMediationAvailable?.())) return null;
+
+      while (!signal.aborted) {
+        const { data, error } = await this.client.auth.signInWithPasskey({
+          options: { mediation: 'conditional', signal },
+        });
+        if (data?.user && data.session) return toUser(data.user);
+        // The prompt can stay pending past the challenge's lifetime (5 minutes by default);
+        // calling again fetches a fresh one. This cannot spin: these codes only come back from
+        // verification, after the user has picked a passkey. Other failures could loop forever.
+        if (!STALE_PASSKEY_CHALLENGE_CODES.includes(error?.code ?? '')) return null;
+      }
+    } catch {
+      // The user did not start this, so there is nothing to report.
+    }
+    return null;
   }
 
   async registerPasskey(friendlyName?: string): Promise<PasskeyCredential> {
