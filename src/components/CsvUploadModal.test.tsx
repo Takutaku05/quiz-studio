@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import writeXlsxFile, { type SheetData } from 'write-excel-file/universal';
@@ -587,5 +587,128 @@ describe('CsvUploadModal: save failure', () => {
   it('shows a general message when the failure has no reason', async () => {
     await submitQuiz(vi.fn().mockRejectedValue('unknown'));
     expect(await screen.findByRole('alert')).toHaveTextContent('保存に失敗しました。');
+  });
+});
+
+describe('CsvUploadModal: file import details', () => {
+  const HEADERS = ['question', 'choice1', 'choice2', 'choice3', 'choice4', 'answer', 'explanation'];
+  const CSV = `${HEADERS.join(',')}\nQ1,A,B,,,1,`;
+  const titleInput = () => screen.getByLabelText('問題集タイトル');
+  const drop = (file: File) =>
+    fireEvent.drop(screen.getByText(/ファイルをドラッグ＆ドロップ/).parentElement!, {
+      dataTransfer: { files: [file] },
+    });
+
+  function unreadableFile(name: string, reason: unknown): File {
+    const file = new File([CSV], name);
+    file.arrayBuffer = () => Promise.reject(reason);
+    return file;
+  }
+
+  it('shows the errors of an invalid sheet and the questions again after switching back', async () => {
+    const user = userEvent.setup();
+    render(<CsvUploadModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    const blob = await writeXlsxFile([
+      { sheet: '問題', data: [HEADERS, ['Q1', 'A', 'B', null, null, 1, null]] },
+      { sheet: 'メモ', data: [['自由なメモ']] },
+    ]).toBlob();
+    drop(new File([blob], '英語.xlsx', { type: XLSX_MIME_TYPE }));
+
+    const select = await screen.findByLabelText('読み込むシート');
+    expect(screen.getByRole('option', { name: '問題（1問）' })).toBeInTheDocument();
+    await user.selectOptions(select, screen.getByRole('option', { name: 'メモ（形式未一致）' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('必須ヘッダーが不足しています');
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled();
+
+    await user.selectOptions(select, '問題');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('1問の問題を読み込みました。')).toBeInTheDocument();
+  });
+
+  it('ignores the result of an earlier file that finishes after a later one', async () => {
+    render(<CsvUploadModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    let finishFirst!: (buffer: ArrayBuffer) => void;
+    const first = new File([CSV], '先.csv');
+    first.arrayBuffer = () => new Promise((resolve) => (finishFirst = resolve));
+
+    drop(first);
+    expect(screen.getByText('ファイルを読み込み中...')).toBeInTheDocument();
+    drop(new File([`${CSV}\nQ2,A,B,,,2,`], '後.csv'));
+    await screen.findByText('2問の問題を読み込みました。');
+
+    await act(async () => finishFirst(new TextEncoder().encode(CSV).buffer));
+    expect(screen.getByText('2問の問題を読み込みました。')).toBeInTheDocument();
+    expect(titleInput()).toHaveValue('後');
+  });
+
+  it.each([
+    ['地理.csv', new Error('読み込めません'), '1行目: 読み込めません'],
+    ['地理.json', 'unknown', '1問目: ファイルの読み込みに失敗しました。'],
+  ])('shows an error when %s cannot be read', async (name, reason, message) => {
+    render(<CsvUploadModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    drop(unreadableFile(name, reason));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(titleInput()).toHaveValue('地理');
+    expect(screen.queryByText('ファイルを読み込み中...')).not.toBeInTheDocument();
+  });
+
+  // The title waits for the JSON content when the type says JSON, even if the file is not JSON.
+  it('leaves the title empty for a .csv file whose type is JSON', async () => {
+    render(<CsvUploadModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    drop(new File([CSV], '地理.csv', { type: 'application/json' }));
+
+    expect(await screen.findByText('1問の問題を読み込みました。')).toBeInTheDocument();
+    expect(titleInput()).toHaveValue('');
+  });
+
+  it('clears the file, the title, and the open prompt when closed', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <CsvUploadModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />,
+    );
+    drop(new File([CSV], '地理.csv'));
+    await screen.findByText('1問の問題を読み込みました。');
+    await user.click(screen.getByRole('button', { name: 'プロンプトを確認' }));
+    expect(screen.getByLabelText('ChatGPT用プロンプト本文')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'キャンセル' }));
+    rerender(<CsvUploadModal isOpen={false} onClose={vi.fn()} onSave={vi.fn()} />);
+    rerender(<CsvUploadModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+
+    expect(titleInput()).toHaveValue('');
+    expect(screen.queryByText(/選択中:/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('ChatGPT用プロンプト本文')).not.toBeInTheDocument();
+  });
+});
+
+describe('CsvUploadModal: template download failure', () => {
+  it('disables the button while creating the Excel file and shows the failure', async () => {
+    const user = userEvent.setup();
+    let fail!: (reason: Error) => void;
+    const spy = vi
+      .spyOn(xlsxTemplate, 'downloadXlsxTemplate')
+      .mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    try {
+      render(<CsvUploadModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+      await user.click(screen.getByRole('button', { name: /テンプレートExcel/ }));
+      expect(screen.getByRole('button', { name: 'Excel作成中...' })).toBeDisabled();
+
+      await act(async () => fail(new Error('boom')));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'テンプレートExcelの生成に失敗しました。',
+      );
+      expect(screen.getByRole('button', { name: /テンプレートExcel/ })).toBeEnabled();
+
+      // Choosing a file removes the earlier message.
+      fireEvent.drop(screen.getByText(/ファイルをドラッグ＆ドロップ/).parentElement!, {
+        dataTransfer: { files: [new File([csvTemplate.buildCsvTemplateContent()], '地理.csv')] },
+      });
+      expect(await screen.findByText(/問の問題を読み込みました/)).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

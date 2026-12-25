@@ -6,6 +6,7 @@ import {
   parseQuizUploadFile,
   parseXlsxBuffer,
   parseXlsxSheetData,
+  XLSX_MIME_TYPE,
 } from './xlsxParser';
 
 async function buildXlsxFile(
@@ -239,5 +240,90 @@ describe('xlsxParser', () => {
     expect(result.ok).toBe(false);
     expect(result.sourceType).toBe('xlsx');
     expect(result.errors[0].message).toContain('5MB');
+  });
+});
+
+describe('parseQuizUploadFile: how the format is chosen', () => {
+  const CSV = 'question,choice1,choice2,choice3,choice4,answer,explanation\nCSVの問題,A,B,,,1,';
+  const JSON_TEXT = JSON.stringify([{ question: 'JSONの問題', choice1: 'A', choice2: 'B', answer: 1 }]);
+  const UNSUPPORTED = '対応しているファイル形式は CSV（.csv）、Excel（.xlsx）、JSON（.json）です。';
+
+  it.each([
+    ['quiz.csv', '', CSV, 'csv'],
+    [' QUIZ.CSV ', '', CSV, 'csv'],
+    ['quiz.csv', 'application/json', CSV, 'csv'],
+    ['quiz.json', 'text/csv', JSON_TEXT, 'json'],
+    ['quiz', 'application/json', JSON_TEXT, 'json'],
+    ['quiz', 'text/json', JSON_TEXT, 'json'],
+    ['quiz', 'text/csv', CSV, 'csv'],
+    ['quiz', 'text/plain', CSV, 'csv'],
+    ['quiz', '', CSV, 'csv'],
+    ['第1.5章', '', CSV, 'csv'],
+  ])('reads "%s" (type: "%s")', async (name, type, content, sourceType) => {
+    const result = await parseQuizUploadFile(new File([content], name, { type }));
+
+    expect(result).toMatchObject({ ok: true, sourceType, sheets: [], selectedSheetName: null });
+    expect(result.questions[0].question).toBe(content === CSV ? 'CSVの問題' : 'JSONの問題');
+  });
+
+  it.each([
+    ['quiz.xlsx', ''],
+    ['QUIZ.XLSX', 'application/json'],
+    ['quiz.csv', XLSX_MIME_TYPE],
+    ['quiz', XLSX_MIME_TYPE],
+    ['quiz', ''],
+  ])('reads an Excel workbook named "%s" (type: "%s")', async (name, type) => {
+    const workbook = await writeXlsxFile([
+      {
+        sheet: '問題',
+        data: [
+          ['question', 'choice1', 'choice2', 'choice3', 'choice4', 'answer', 'explanation'],
+          ['Excelの問題', 'A', 'B', null, null, 1, null],
+        ],
+      },
+    ]).toBlob();
+
+    const result = await parseQuizUploadFile(new File([workbook], name, { type }));
+
+    expect(result).toMatchObject({ ok: true, sourceType: 'xlsx', selectedSheetName: '問題' });
+    expect(result.questions[0].question).toBe('Excelの問題');
+  });
+
+  it.each([
+    ['quiz.txt', 'text/plain'],
+    ['quiz.txt', 'application/json'],
+    ['quiz.v2', 'text/csv'],
+  ])('rejects "%s" (type: "%s") because of its extension', async (name, type) => {
+    const result = await parseQuizUploadFile(new File([CSV], name, { type }));
+
+    expect(result).toMatchObject({ ok: false, sourceType: 'csv' });
+    expect(result.errors).toEqual([{ row: 1, message: UNSUPPORTED }]);
+  });
+
+  it('rejects .xls even when the type says .xlsx', async () => {
+    const file = new File(['dummy'], 'quiz.xls', { type: XLSX_MIME_TYPE });
+    const result = await parseQuizUploadFile(file);
+
+    expect(result).toMatchObject({ ok: false, sourceType: 'xlsx' });
+    expect(result.errors[0].message).toContain('旧形式の .xls には対応していません。');
+  });
+
+  it.each([
+    ['quiz.xls', '', 'xlsx'],
+    ['quiz.xlsx', 'application/json', 'xlsx'],
+    ['quiz', XLSX_MIME_TYPE, 'xlsx'],
+    ['quiz.json', '', 'json'],
+    ['quiz', 'application/json', 'json'],
+    ['quiz.txt', 'text/json', 'json'],
+    ['quiz.csv', 'application/json', 'json'],
+    ['quiz.csv', 'text/csv', 'csv'],
+    ['quiz.txt', 'text/plain', 'csv'],
+    ['quiz', '', 'csv'],
+  ])('reports an oversized "%s" (type: "%s") as %s', async (name, type, sourceType) => {
+    const file = new File([new Uint8Array(MAX_UPLOAD_FILE_SIZE_BYTES + 1)], name, { type });
+    const result = await parseQuizUploadFile(file);
+
+    expect(result).toMatchObject({ ok: false, sourceType, suggestedTitle: null });
+    expect(result.errors[0].message).toContain('上限 5MB');
   });
 });

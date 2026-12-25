@@ -23,6 +23,11 @@
   - **タイトル自動補完の優先順位**:
     - テキスト貼り付け時: タイトル欄が空のときのみ JSON 内の `suggestedTitle` を自動補完する。
     - `.json` ファイル選択時: JSON 内に有効な `suggestedTitle` があればそれを優先し、なければファイル名（`.json` 除去）を補完する（ただしユーザーが手動編集済みの場合は上書きしない）。
+  - **ファイルの分担**（Issue #58 で分割。見た目と動作は変えていない）:
+    - `CsvUploadModal.tsx`: ダイアログの枠、タイトル、表示中タブの結果の選択、保存。
+    - `ImportMethodTabs.tsx`: 入力方法のタブ。
+    - `QuizFileUploadPanel.tsx` + `src/lib/useQuizFileState.ts`: ファイル取込（ドラッグ＆ドロップ、解析結果、シートの切替）。
+    - `QuizTemplateGuide.tsx` + `src/lib/useTemplateGuide.ts`: テンプレートの案内（プロンプトとサンプルのコピー、ダウンロード）。
 
 ## Requirements & Acceptance Criteria
 1. **コードブロック抽出 & テキスト貼り付けパーサー**
