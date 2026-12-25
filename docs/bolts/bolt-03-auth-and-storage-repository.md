@@ -14,7 +14,9 @@ Supabase移行可能なリポジトリインターフェースを定義し、初
    - `getById(quizId, userId)`: `quiz.userId === userId` の場合のみ問題集を返す（他人の問題集や存在しないIDは `null`）。
    - `create(userId, { title, questions })`: 問題集と問題を保存して返す。タイトル空欄時はエラー。
    - `delete(quizId, userId)`: 所有者本人の場合のみ削除する（他人の問題集は削除不可）。
-3. **データ分離**
+3. **入力チェックの共通化（Issue #59）**
+   - メール・パスワード・問題集の入力チェックは `src/repositories/inputValidation.ts` に置き、LocalStorage 版と Supabase 版の両方で使う。条件・文言・チェックの順番（メール → パスワード、タイトル → 問題数）は両方で同じにする。
+4. **データ分離**
    - ユーザーAで作成した問題集は、ユーザーBでログインした際に一覧取得・個別取得・削除のいずれからもアクセスできない。
 
 ## TDD Plan
