@@ -149,7 +149,8 @@ npm run deploy
 ├── docs/                      # 機能仕様・AI-DLC Bolt 設計ドキュメント
 ├── src/
 │   ├── components/            # モーダル・共通 UI コンポーネント
-│   │   └── dashboard/         # DashboardPage の部品（ヘッダー・通知・作成ボタン・問題集カード）
+│   │   ├── dashboard/         # DashboardPage の部品（ヘッダー・通知・作成ボタン・問題集カード）
+│   │   └── quizPlay/          # QuizPlayPage の部品（読み込み状態・出題設定・出題・結果）
 │   ├── context/               # AppContext (認証状態・Repository 注入)
 │   ├── domain/                # パーサー (CSV/XLSX/JSON)、出題エンジン、復習ロジック
 │   ├── lib/                   # Supabase クライアント、共有リダイレクト、フック、ユーティリティ

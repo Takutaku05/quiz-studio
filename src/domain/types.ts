@@ -49,12 +49,6 @@ export interface PasskeyCredential {
 
 export type QuizMode = 'one_by_one' | 'test';
 
-export interface QuizSettings {
-  mode: QuizMode;
-  shuffleQuestions: boolean;
-  shuffleChoices: boolean;
-}
-
 export interface QuizShare {
   id: string;
   quizId: string;

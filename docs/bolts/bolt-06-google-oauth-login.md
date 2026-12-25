@@ -20,14 +20,14 @@ Supabase Auth の Google OAuth（`signInWithOAuth`）を利用したソーシャ
    - `onAuthStateChange(callback)`:
      - `SupabaseAuthRepository` では `client.auth.onAuthStateChange` を購読し、購読解除関数を返す。
      - `LocalAuthRepository` では `signUp` / `signIn` / `signOut` 時に登録済みリスナーへ通知し、購読解除関数を返す。
-2. **OAuth リダイレクトエラー処理 (`consumeAuthRedirectError`)**
-   - URL のクエリ（`?error=...` / `?error_description=...` / `?error_code=...`）またはフラグメント（`#error=...` 等）から認証エラーを抽出して日本語化し、`history.replaceState` で URL から該当パラメータを除去する。
+2. **OAuth リダイレクトエラー処理 (`readAuthRedirectError` / `clearAuthRedirectErrorParams`)**
+   - URL のクエリ（`?error=...` / `?error_description=...` / `?error_code=...`）またはフラグメント（`#error=...` 等）から認証エラーを抽出して日本語化する（`readAuthRedirectError`）。URL の該当パラメータは、`history.replaceState` で除去する（`clearAuthRedirectErrorParams`）。
 3. **コンテキストと画面 (`AppContext` / `LoginPage`)**
-   - `AppContext` はマウント時に `consumeAuthRedirectError()` を回収し、`onAuthStateChange` を購読してセッション変化を即時反映する。
+   - `AppContext` は、エラー状態の初期値を `readAuthRedirectError()` で読み取り、マウント後に `clearAuthRedirectErrorParams()` で URL を掃除する。また、`onAuthStateChange` を購読してセッション変化を即時反映する。
    - `LoginPage` に「Googleでログイン」ボタン（区切り線「または」付き）を表示し、クリックで `signInWithGoogle()` を呼び出す。処理中はボタンを無効化し、失敗時はエラーメッセージを表示する。
 
 ## TDD Plan
-1. `src/repositories/supabaseAuthRepository.test.ts` に `signInWithGoogle`・`onAuthStateChange`、`supabaseAuthErrors.test.ts` に OAuth エラーメッセージ変換、`authRedirectError.test.ts` に `consumeAuthRedirectError` のテストを追加する。
+1. `src/repositories/supabaseAuthRepository.test.ts` に `signInWithGoogle`・`onAuthStateChange`、`supabaseAuthErrors.test.ts` に OAuth エラーメッセージ変換、`authRedirectError.test.ts` に `readAuthRedirectError`・`clearAuthRedirectErrorParams` のテストを追加する。
 2. `src/repositories/localStorageRepositories.test.ts` に `signInWithGoogle` エラーと `onAuthStateChange` 通知のテストを追加する。
 3. `src/pages/LoginPage.test.tsx` と `src/App.test.tsx` に Google ログインボタン操作、OAuth リダイレクトエラー表示、認証状態変化による `/` 遷移のテストを追加する。
 4. `types.ts`、`supabaseAuthRepository.ts`、`supabaseAuthErrors.ts`、`authRedirectError.ts`、`localStorageRepositories.ts`、`AppContext.tsx`、`LoginPage.tsx` を実装し、全テストとビルドを通す。

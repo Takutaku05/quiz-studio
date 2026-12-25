@@ -52,13 +52,3 @@ export function clearAuthRedirectErrorParams(): void {
   }
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
 }
-
-/**
- * Extract OAuth redirect error parameters from the current URL (query or hash),
- * clean them from browser history, and return a localized Japanese error message.
- */
-export function consumeAuthRedirectError(): string | null {
-  const message = readAuthRedirectError();
-  clearAuthRedirectErrorParams();
-  return message;
-}

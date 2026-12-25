@@ -1,18 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearAuthRedirectErrorParams,
-  consumeAuthRedirectError,
   readAuthRedirectError,
 } from './authRedirectError';
 
-describe('consumeAuthRedirectError', () => {
+/** AppContext と同じ順で、読み取ってから URL を掃除する。 */
+function readAndClear() {
+  const message = readAuthRedirectError();
+  clearAuthRedirectErrorParams();
+  return message;
+}
+
+describe('authRedirectError', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/');
   });
 
   it('returns null when no auth error params are present', () => {
     window.history.replaceState(null, '', '/login');
-    expect(consumeAuthRedirectError()).toBeNull();
+    expect(readAndClear()).toBeNull();
   });
 
   it('extracts OAuth query error, maps it to Japanese, and cleans URL params', () => {
@@ -21,7 +27,7 @@ describe('consumeAuthRedirectError', () => {
       '',
       '/login?error=access_denied&error_description=User+denied+access&keep=1',
     );
-    expect(consumeAuthRedirectError()).toBe('Googleログインがキャンセルされました。');
+    expect(readAndClear()).toBe('Googleログインがキャンセルされました。');
     expect(window.location.pathname).toBe('/login');
     expect(window.location.search).toBe('?keep=1');
   });
@@ -32,7 +38,7 @@ describe('consumeAuthRedirectError', () => {
       '',
       '/login#error=server_error&error_code=bad_oauth_state&error_description=Invalid+state',
     );
-    expect(consumeAuthRedirectError()).toBe(
+    expect(readAndClear()).toBe(
       '認証のコールバック処理に失敗しました。もう一度お試しください。',
     );
     expect(window.location.hash).toBe('');
