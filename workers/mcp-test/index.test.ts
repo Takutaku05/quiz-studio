@@ -101,6 +101,9 @@ describe('add_quiz_test errors', () => {
     expect(result.text).toContain('3問目: 正解番号(answer)は');
     expect(result.text).toContain('4問目: 正解番号(answer)が必須です。');
     expect(result.text).not.toContain('1問目');
+    // 共通の文言は CSV の書き方（1,3）を案内するため、このツールの形式を補う
+    const lines = result.text.split('\n');
+    expect(lines.map((line) => line.includes('[1, 3] のような配列'))).toEqual([false, true, true]);
   });
 
   it('rejects a blank title', async () => {
@@ -131,6 +134,15 @@ describe('HTTP entry', () => {
     const response = await worker.fetch(new Request(new URL(path, ENDPOINT)));
 
     expect(response.status).toBe(404);
+  });
+
+  it('does not keep a subscription stream open', async () => {
+    const client = await connect('modern');
+
+    await expect(client.listen({ toolsListChanged: true })).rejects.toThrow(
+      'Subscription limit reached',
+    );
+    await client.close();
   });
 
   it('returns 413 for a body over 1 MiB', async () => {

@@ -25,7 +25,15 @@ const quizSchema = z.object({
 function checkQuiz({ title, questions }: z.infer<typeof quizSchema>): string {
   const parsed = parseAndValidateJson(JSON.stringify(questions));
   if (questions.length > 0 && !parsed.ok) {
-    throw new Error(parsed.errors.map(({ row, message }) => `${row}問目: ${message}`).join('\n'));
+    throw new Error(
+      parsed.errors
+        .map(({ row, field, message }) => {
+          // 共通の文言は CSV の書き方（1,3）を案内するため、このツールの形式を補う
+          const hint = field === 'answer' ? '（answer は [1, 3] のような配列で渡してください）' : '';
+          return `${row}問目: ${message}${hint}`;
+        })
+        .join('\n'),
+    );
   }
   const validTitle = validateQuizInput({ title, questions: parsed.questions });
   return `「${validTitle}」（${parsed.questions.length}問）を受け取りました。内容に問題はありません。接続テスト用のため、Quiz Studio には保存していません。`;
