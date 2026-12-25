@@ -10,10 +10,15 @@ import {
   validateQuestionRows,
 } from './csvParser';
 import { parseAndValidateJson } from './jsonParser';
+import {
+  detectQuizFileFormat,
+  guessQuizFileSourceType,
+  hasXlsxSignature,
+  type QuizUploadSourceType,
+} from './quizFileFormat';
 import type { ParsedQuestion } from './types';
 
-export const XLSX_MIME_TYPE =
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export { XLSX_MIME_TYPE } from './quizFileFormat';
 
 export const MAX_UPLOAD_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 const FILE_TOO_LARGE_MESSAGE =
@@ -31,8 +36,6 @@ export interface XlsxParseResult {
   questions: ParsedQuestion[];
   errors: CsvValidationError[];
 }
-
-export type QuizUploadSourceType = 'csv' | 'xlsx' | 'json';
 
 export interface QuizUploadParseResult extends XlsxParseResult {
   sourceType: QuizUploadSourceType;
@@ -184,47 +187,11 @@ export async function parseXlsxBuffer(buffer: ArrayBuffer): Promise<XlsxParseRes
   }
 }
 
-function inferUploadSourceType(file: File): QuizUploadSourceType {
-  const lowerName = file.name.trim().toLowerCase();
-  if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls') || file.type === XLSX_MIME_TYPE) {
-    return 'xlsx';
-  }
-  if (lowerName.endsWith('.json') || file.type === 'application/json' || file.type === 'text/json') {
-    return 'json';
-  }
-  return 'csv';
-}
-
-export async function parseXlsxFile(file: File): Promise<XlsxParseResult> {
-  if (file.size > MAX_UPLOAD_FILE_SIZE_BYTES) {
-    return {
-      ok: false,
-      sheets: [],
-      selectedSheetName: null,
-      questions: [],
-      errors: [{ row: 1, message: FILE_TOO_LARGE_MESSAGE }],
-    };
-  }
-  const buffer = await readFileAsArrayBuffer(file);
-  return parseXlsxBuffer(buffer);
-}
-
-function isZipMagicBytes(buffer: ArrayBuffer): boolean {
-  const bytes = new Uint8Array(buffer.slice(0, 4));
-  return (
-    bytes.length >= 4 &&
-    bytes[0] === 0x50 &&
-    bytes[1] === 0x4b &&
-    bytes[2] === 0x03 &&
-    bytes[3] === 0x04
-  );
-}
-
 export async function parseQuizUploadFile(file: File): Promise<QuizUploadParseResult> {
   if (file.size > MAX_UPLOAD_FILE_SIZE_BYTES) {
     return {
       ok: false,
-      sourceType: inferUploadSourceType(file),
+      sourceType: guessQuizFileSourceType(file),
       suggestedTitle: null,
       sheets: [],
       selectedSheetName: null,
@@ -233,9 +200,9 @@ export async function parseQuizUploadFile(file: File): Promise<QuizUploadParseRe
     };
   }
 
-  const lowerName = file.name.trim().toLowerCase();
+  const format = detectQuizFileFormat(file);
 
-  if (lowerName.endsWith('.xls')) {
+  if (format === 'xls') {
     return {
       ok: false,
       sourceType: 'xlsx',
@@ -253,21 +220,35 @@ export async function parseQuizUploadFile(file: File): Promise<QuizUploadParseRe
     };
   }
 
-  if (lowerName.endsWith('.xlsx') || file.type === XLSX_MIME_TYPE) {
-    const result = await parseXlsxFile(file);
+  if (format === 'unsupported') {
     return {
-      ...result,
+      ok: false,
+      sourceType: 'csv',
+      suggestedTitle: null,
+      sheets: [],
+      selectedSheetName: null,
+      questions: [],
+      errors: [
+        {
+          row: 1,
+          message: '対応しているファイル形式は CSV（.csv）、Excel（.xlsx）、JSON（.json）です。',
+        },
+      ],
+    };
+  }
+
+  const buffer = await readFileAsArrayBuffer(file);
+
+  if (format === 'xlsx' || (format === 'unknown' && hasXlsxSignature(buffer))) {
+    const xlsxResult = await parseXlsxBuffer(buffer);
+    return {
+      ...xlsxResult,
       sourceType: 'xlsx',
       suggestedTitle: null,
     };
   }
 
-  const hasExtension = /\.[a-z0-9]+$/i.test(lowerName);
-  if (
-    lowerName.endsWith('.json') ||
-    (!hasExtension && (file.type === 'application/json' || file.type === 'text/json'))
-  ) {
-    const buffer = await readFileAsArrayBuffer(file);
+  if (format === 'json') {
     const jsonResult = parseAndValidateJson(decodeCsvBuffer(buffer));
     return {
       ...jsonResult,
@@ -277,50 +258,12 @@ export async function parseQuizUploadFile(file: File): Promise<QuizUploadParseRe
     };
   }
 
-  if (lowerName.endsWith('.csv') || (!hasExtension && (file.type === 'text/csv' || file.type === 'text/plain'))) {
-    const buffer = await readFileAsArrayBuffer(file);
-    const csvResult = parseAndValidateCsv(decodeCsvBuffer(buffer));
-    return {
-      ...csvResult,
-      sourceType: 'csv',
-      suggestedTitle: null,
-      sheets: [],
-      selectedSheetName: null,
-    };
-  }
-
-  if (!hasExtension) {
-    const buffer = await readFileAsArrayBuffer(file);
-    if (isZipMagicBytes(buffer)) {
-      const xlsxResult = await parseXlsxBuffer(buffer);
-      return {
-        ...xlsxResult,
-        sourceType: 'xlsx',
-        suggestedTitle: null,
-      };
-    }
-    const csvResult = parseAndValidateCsv(decodeCsvBuffer(buffer));
-    return {
-      ...csvResult,
-      sourceType: 'csv',
-      suggestedTitle: null,
-      sheets: [],
-      selectedSheetName: null,
-    };
-  }
-
+  const csvResult = parseAndValidateCsv(decodeCsvBuffer(buffer));
   return {
-    ok: false,
+    ...csvResult,
     sourceType: 'csv',
     suggestedTitle: null,
     sheets: [],
     selectedSheetName: null,
-    questions: [],
-    errors: [
-      {
-        row: 1,
-        message: '対応しているファイル形式は CSV（.csv）、Excel（.xlsx）、JSON（.json）です。',
-      },
-    ],
   };
 }

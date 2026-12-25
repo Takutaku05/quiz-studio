@@ -52,12 +52,6 @@ export function readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
   });
 }
 
-export async function parseCsvFile(file: File): Promise<CsvParseResult> {
-  const buffer = await readFileAsArrayBuffer(file);
-  const csvText = decodeCsvBuffer(buffer);
-  return parseAndValidateCsv(csvText);
-}
-
 type RawCsvRow = Record<string, string | undefined>;
 
 /** Extra cells beyond the header row, collected by Papa Parse under this key. */
