@@ -54,6 +54,13 @@ export type OAuthAuthorization =
 
 export type OAuthDecision = 'approve' | 'deny';
 
+/** 連携を許可した外部アプリ（OAuth グラント）。 */
+export interface OAuthGrant {
+  clientId: string;
+  clientName: string;
+  grantedAt: string;
+}
+
 export type QuizMode = 'one_by_one' | 'test';
 
 export interface QuizShare {

@@ -1,11 +1,18 @@
 import type { SupabaseClient, User as SupabaseUser } from '@supabase/supabase-js';
-import type { OAuthAuthorization, OAuthDecision, PasskeyCredential, User } from '../domain/types';
+import type {
+  OAuthAuthorization,
+  OAuthDecision,
+  OAuthGrant,
+  PasskeyCredential,
+  User,
+} from '../domain/types';
 import { sanitizeRedirectPath } from '../lib/shareRedirect';
 import { normalizeEmail, validateSignUpInput } from './inputValidation';
 import {
   EmailConfirmationRequiredError,
   toAuthErrorMessage,
   toOAuthConsentErrorMessage,
+  toOAuthGrantErrorMessage,
   toPasskeyErrorMessage,
 } from './supabaseAuthErrors';
 import type { AuthRepository } from './types';
@@ -244,5 +251,24 @@ export class SupabaseAuthRepository implements AuthRepository {
         : await oauth.denyAuthorization(authorizationId, options);
     if (error || !data) throw new Error(toOAuthConsentErrorMessage(error));
     return data.redirect_url;
+  }
+
+  async listOAuthGrants(): Promise<OAuthGrant[]> {
+    const { data, error } = await this.client.auth.oauth.listGrants();
+    if (error) {
+      throw new Error(toOAuthGrantErrorMessage(error, 'list'));
+    }
+    return (data ?? []).map((grant) => ({
+      clientId: grant.client.id,
+      clientName: grant.client.name,
+      grantedAt: grant.granted_at,
+    }));
+  }
+
+  async revokeOAuthGrant(clientId: string): Promise<void> {
+    const { error } = await this.client.auth.oauth.revokeGrant({ clientId });
+    if (error) {
+      throw new Error(toOAuthGrantErrorMessage(error, 'revoke'));
+    }
   }
 }

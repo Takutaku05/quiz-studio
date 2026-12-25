@@ -8,6 +8,7 @@ CSV / Excel / JSON や生成AI（ChatGPT）の出力テキストから問題集�
 
 - **多様な問題集インポート**
   - **AI で問題集を作る（2ステップ導線）**: ChatGPT 用プロンプトをワンクリックでコピーし、出力テキスト（JSON / CSV、コードブロックや前後の会話文混在にも対応）を貼り付けるだけでファイルレスで登録
+  - **ChatGPT・Claude 連携（MCP）**: ダッシュボードの「AI連携」から MCP サーバー URL と登録手順を確認し、ChatGPT・Claude の会話から直接問題集を保存。連携中アプリの一覧確認・解除にも対応
   - **ファイルアップロード**: `.csv`（UTF-8 / Shift-JIS 自動判別）、`.xlsx`（複数シート選択対応）、`.json` に対応（ドラッグ＆ドロップ可）
   - **テンプレート配布**: 書き方ガイド付き `.xlsx` / `.csv` テンプレートのダウンロードとサンプル CSV コピー
   - **2択〜4択・解説対応**: `choice3` / `choice4` / `explanation` は任意のため、◯✕問題・3択・4択を混在可能
@@ -128,7 +129,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 
 ### 4. ChatGPT・Claude 連携（OAuth サーバー）設定（任意）
 
-マイグレーションとアプリのデプロイが済んでから、Supabase Dashboard の `Authentication -> OAuth Server` で OAuth サーバーと Dynamic Client Registration を有効化し、Authorization Path を `/oauth/consent` にします。順番と注意点は [`docs/requirements-chatgpt-connect.md`](docs/requirements-chatgpt-connect.md) §3.5 を参照してください。
+マイグレーションとアプリのデプロイが済んでから、Supabase Dashboard の `Authentication -> OAuth Server` で OAuth サーバーと Dynamic Client Registration を有効化し、Authorization Path を `/oauth/consent` にします。順番と注意点は [`docs/requirements-chatgpt-connect.md`](docs/requirements-chatgpt-connect.md) §3.6 を参照してください。
 
 ---
 

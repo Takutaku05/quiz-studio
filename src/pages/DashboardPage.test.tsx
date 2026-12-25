@@ -798,3 +798,48 @@ describe('Issue 34: passkey prompt on the dashboard', () => {
     expect(screen.queryByRole('dialog', promptName)).not.toBeInTheDocument();
   });
 });
+
+describe('Issue 77: AI connect modal on the dashboard', () => {
+  const routes = { '/': <DashboardPage />, '/login': <div>Login Screen</div> };
+
+  it('opens the AI connect modal from the header, shows ChatGPT/Claude guides and revokes a grant, while keeping prompt-copy creation', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    await signUpUser(repositories, 'connect@example.com');
+    const revokeOAuthGrant = vi.fn().mockResolvedValue(undefined);
+    const authRepository = Object.assign(repositories.authRepository, {
+      listOAuthGrants: vi.fn().mockResolvedValue([
+        { clientId: 'client-chatgpt', clientName: 'ChatGPT', grantedAt: '2026-12-25T08:00:00Z' },
+      ]),
+      revokeOAuthGrant,
+    });
+
+    renderRoutes(routes, { repositories: { ...repositories, authRepository } });
+
+    await screen.findByText('まだ問題集がありません');
+
+    // Existing prompt-copy flow remains available
+    expect(screen.getAllByRole('button', { name: /AIで問題集を作る/ }).length).toBeGreaterThanOrEqual(
+      1,
+    );
+
+    // Open AI connect modal from header
+    await user.click(screen.getByRole('button', { name: 'AI連携' }));
+    const dialog = await screen.findByRole('dialog', { name: /AI連携/ });
+    expect(within(dialog).getByDisplayValue('https://quiz-studio-mcp.takutakus.com/mcp')).toBeInTheDocument();
+
+    // Switch to Claude instructions
+    await user.click(within(dialog).getByRole('tab', { name: 'Claude' }));
+    expect(within(dialog).getByText(/カスタムコネクタを追加/)).toBeInTheDocument();
+
+    // Revoke connected app
+    expect(await within(dialog).findByText('ChatGPT', { selector: 'p' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '解除' }));
+    await user.click(within(dialog).getByRole('button', { name: '解除を確定' }));
+
+    await waitFor(() => {
+      expect(revokeOAuthGrant).toHaveBeenCalledWith('client-chatgpt');
+    });
+    expect(await within(dialog).findByText('ChatGPT の連携を解除しました。')).toBeInTheDocument();
+  });
+});
