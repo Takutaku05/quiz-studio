@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildQuestion } from '../test/fixtures';
 import {
   clearAuthRedirectErrorParams,
   consumeAuthRedirectError,
@@ -39,6 +40,23 @@ describe('toAuthErrorMessage', () => {
     expect(toAuthErrorMessage('Password rate limit exceeded')).toBe(
       '試行回数が多すぎます。しばらく待ってから再度お試しください。',
     );
+  });
+
+  it.each([
+    ['User denied access', 'Googleログインがキャンセルされました。'],
+    ['provider_disabled', 'Googleログインは現在有効になっていません。Supabaseダッシュボードの設定を確認してください。'],
+    ['oauth_provider_not_supported', 'Googleログインは現在有効になっていません。Supabaseダッシュボードの設定を確認してください。'],
+    ['bad_oauth_callback', '認証のコールバック処理に失敗しました。もう一度お試しください。'],
+    ['A user with this email address has already been registered', 'このメールアドレスは既に登録されています。'],
+    ['Email not confirmed', 'メールアドレスの確認が完了していません。届いたメールのリンクを開いてください。'],
+    ['Password should be at least 6 characters', 'パスワードは6文字以上で入力してください。'],
+    ['Unable to validate email address: invalid format', '有効なメールアドレスを入力してください。'],
+  ])('maps "%s"', (message, expected) => {
+    expect(toAuthErrorMessage(message)).toBe(expected);
+  });
+
+  it('returns unknown messages unchanged', () => {
+    expect(toAuthErrorMessage('Network Down')).toBe('Network Down');
   });
 });
 
@@ -145,6 +163,34 @@ describe('consumeAuthRedirectError', () => {
     expect(window.location.search).toBe('?keep=1');
     expect(readAuthRedirectError()).toBeNull();
   });
+
+  it.each([
+    ['the description', '/login?error=server_error&error_code=500&error_description=Try+again', 'Try again'],
+    ['the code without a description', '/login?error=server_error&error_code=500', '500'],
+    ['the error when it is the only value', '/login#error=server_error', 'server_error'],
+    ['the query before the hash', '/login?error=from_query#error=from_hash', 'from_query'],
+  ])('shows %s when no Japanese message matches', (_case, url, expected) => {
+    window.history.replaceState(null, '', url);
+    expect(readAuthRedirectError()).toBe(expected);
+  });
+
+  it('keeps the history state and unrelated hash params when cleaning', () => {
+    window.history.replaceState({ key: 'k1' }, '', '/login?a=1&error=x#error_code=y&b=2');
+    clearAuthRedirectErrorParams();
+    expect(window.location.href).toBe(`${window.location.origin}/login?a=1#b=2`);
+    expect(window.history.state).toEqual({ key: 'k1' });
+  });
+
+  it('leaves a URL without error params as it is', () => {
+    window.history.replaceState(null, '', '/login?a=1#section');
+    const replaceState = vi.spyOn(window.history, 'replaceState');
+    try {
+      clearAuthRedirectErrorParams();
+      expect(replaceState).not.toHaveBeenCalled();
+    } finally {
+      replaceState.mockRestore();
+    }
+  });
 });
 
 describe('SupabaseAuthRepository.signUp', () => {
@@ -173,6 +219,15 @@ describe('SupabaseAuthRepository.signUp', () => {
       authClient({ data: { user: { ...fakeUser, identities: [] }, session: null }, error: null }),
     );
     await expect(repo.signUp('a@example.com', 'secret1')).rejects.toThrow('既に登録');
+  });
+
+  it('maps Supabase errors to Japanese', async () => {
+    const repo = new SupabaseAuthRepository(
+      authClient({ data: { user: null, session: null }, error: { message: 'Email rate limit exceeded' } }),
+    );
+    await expect(repo.signUp('a@example.com', 'secret1')).rejects.toThrow(
+      '試行回数が多すぎます。',
+    );
   });
 });
 
@@ -343,6 +398,16 @@ describe('SupabaseQuizRepository.getById', () => {
     const client = { from: () => builder } as unknown as SupabaseClient;
     await expect(new SupabaseQuizRepository(client).getById('bad', 'u1')).resolves.toBeNull();
   });
+
+  it('throws on other errors', async () => {
+    const builder = {
+      select: () => builder,
+      eq: () => builder,
+      maybeSingle: () => Promise.resolve({ data: null, error: { code: '500', message: 'boom' } }),
+    };
+    const client = { from: () => builder } as unknown as SupabaseClient;
+    await expect(new SupabaseQuizRepository(client).getById('q1', 'u1')).rejects.toThrow('boom');
+  });
 });
 
 describe('SupabaseQuizRepository.create', () => {
@@ -367,6 +432,24 @@ describe('SupabaseQuizRepository.create', () => {
       p_title: 'T',
       p_questions: [expect.objectContaining({ question: 'Q', correctAnswers: [1, 3] })],
     });
+  });
+
+  it.each([
+    ['the RPC fails', { data: null, error: { message: 'boom' } }, 'boom'],
+    ['the saved quiz cannot be read back', { data: 'q1', error: null }, '問題集の保存に失敗しました。'],
+  ])('throws when %s', async (_case, rpcResult, message) => {
+    const builder = {
+      select: () => builder,
+      eq: () => builder,
+      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+    };
+    const client = {
+      from: () => builder,
+      rpc: () => Promise.resolve(rpcResult),
+    } as unknown as SupabaseClient;
+    await expect(
+      new SupabaseQuizRepository(client).create('u1', { title: 'T', questions: [buildQuestion()] }),
+    ).rejects.toThrow(message);
   });
 });
 
@@ -494,6 +577,19 @@ describe('toPasskeyErrorMessage', () => {
         message: 'Too many requests',
       }),
     ).toBe('試行回数が多すぎます。しばらく待ってから再度お試しください。');
+  });
+
+  it.each([
+    ['a missing error', null, 'パスキー認証に失敗しました。'],
+    ['an error without a message', {}, 'パスキー認証に失敗しました。'],
+    ['an unsupported authenticator', { code: 'ERROR_AUTHENTICATOR_MISSING_USER_VERIFICATION_SUPPORT' }, 'ご利用の認証器はパスキーの要件（生体認証・PIN等）に対応していません。'],
+    ['an unsupported browser', { message: 'Browser does not support WebAuthn' }, 'このブラウザはパスキー（WebAuthn）に対応していません。'],
+    ['disabled passkeys', { message: 'Passkey sign-in is disabled' }, 'パスキー認証が有効になっていません。SupabaseダッシュボードのPasskeys設定を確認してください。'],
+    ['an unknown passkey', { code: 'invalid_credentials' }, '登録済みのパスキーが見つからないか、認証に失敗しました。'],
+    ['an auth error, by its message', { message: 'Email not confirmed' }, 'メールアドレスの確認が完了していません。届いたメールのリンクを開いてください。'],
+    ['a string', 'Network Down', 'Network Down'],
+  ])('maps %s', (_case, error, expected) => {
+    expect(toPasskeyErrorMessage(error)).toBe(expected);
   });
 });
 
@@ -777,6 +873,25 @@ describe('SupabaseAuthRepository passkey methods', () => {
     await repo.deletePasskey('pk-1');
     expect(del).toHaveBeenCalledWith({ passkeyId: 'pk-1' });
   });
+
+  it('maps failures of every passkey operation to Japanese', async () => {
+    enableMockWebAuthn();
+    const fail = vi.fn().mockResolvedValue({ data: null, error: { name: 'NotAllowedError' } });
+    const repo = new SupabaseAuthRepository({
+      auth: {
+        signInWithPasskey: fail,
+        registerPasskey: fail,
+        passkey: { list: fail, update: fail, delete: fail },
+      },
+    } as unknown as SupabaseClient);
+    const message = 'パスキーの操作がキャンセルされたか、タイムアウトしました。';
+
+    await expect(repo.signInWithPasskey()).rejects.toThrow(message);
+    await expect(repo.registerPasskey()).rejects.toThrow(message);
+    await expect(repo.listPasskeys()).rejects.toThrow(message);
+    await expect(repo.updatePasskeyName('pk-1', 'iPhone')).rejects.toThrow(message);
+    await expect(repo.deletePasskey('pk-1')).rejects.toThrow(message);
+  });
 });
 
 describe('Supabase share & redirect support', () => {
@@ -879,5 +994,43 @@ describe('Supabase share & redirect support', () => {
       questionCount: 5,
       status: 'imported',
     });
+  });
+
+  it('treats an invalid UUID as no share, and throws on other errors', async () => {
+    const shareClient = (error: { code: string; message: string }) => {
+      const builder = {
+        select: () => builder,
+        eq: () => builder,
+        maybeSingle: () => Promise.resolve({ data: null, error }),
+      };
+      return new SupabaseQuizRepository({ from: () => builder } as unknown as SupabaseClient);
+    };
+    await expect(
+      shareClient({ code: '22P02', message: 'invalid uuid' }).getShare('bad', 'u1'),
+    ).resolves.toBeNull();
+    await expect(
+      shareClient({ code: '500', message: 'boom' }).getShare('q1', 'u1'),
+    ).rejects.toThrow('boom');
+  });
+
+  it('shows the server message when a share RPC fails, or a default when it returns nothing', async () => {
+    const rpcClient = (error: { message: string } | null) =>
+      new SupabaseQuizRepository({
+        rpc: () => Promise.resolve({ data: null, error }),
+      } as unknown as SupabaseClient);
+
+    const failing = rpcClient({ message: 'boom' });
+    await expect(failing.enableShare('q1', 'u1')).rejects.toThrow('boom');
+    await expect(failing.disableShare('q1', 'u1')).rejects.toThrow('boom');
+    await expect(failing.regenerateShare('q1', 'u1')).rejects.toThrow('boom');
+    await expect(failing.getSharedQuizSummary('tok')).rejects.toThrow('boom');
+    await expect(failing.importByShareToken('tok', 'u1')).rejects.toThrow('boom');
+
+    const empty = rpcClient(null);
+    await expect(empty.enableShare('q1', 'u1')).rejects.toThrow('共有リンクの作成に失敗しました。');
+    await expect(empty.disableShare('q1', 'u1')).rejects.toThrow('共有の停止に失敗しました。');
+    await expect(empty.regenerateShare('q1', 'u1')).rejects.toThrow('共有リンクの再発行に失敗しました。');
+    await expect(empty.getSharedQuizSummary('tok')).resolves.toBeNull();
+    await expect(empty.importByShareToken('tok', 'u1')).rejects.toThrow('共有問題集のインポートに失敗しました。');
   });
 });
