@@ -410,8 +410,9 @@ describe('Bolt 15: DashboardPage AI 2-step quiz creation flow', () => {
       const aiButtons = screen.getAllByRole('button', { name: 'AIで問題集を作る' });
       expect(aiButtons).toHaveLength(2); // Header action area + empty state card
 
-      // Start from empty-state CTA button
+      // Start from empty-state CTA button and switch to prompt-copy tab
       await user.click(aiButtons[1]);
+      await user.click(screen.getByRole('tab', { name: 'プロンプトをコピー' }));
 
       // Step 1: Copy prompt -> transitions automatically to step 2
       expect(
@@ -484,6 +485,7 @@ describe('Bolt 15: DashboardPage AI 2-step quiz creation flow', () => {
 
       expect(await screen.findByText('既存クイズ')).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'AIで問題集を作る' }));
+      await user.click(screen.getByRole('tab', { name: 'プロンプトをコピー' }));
       await user.click(screen.getByRole('button', { name: /ChatGPT用のプロンプトをコピー/ }));
 
       const textarea = await screen.findByLabelText(/問題データ（JSON \/ CSV テキスト）/);
@@ -799,10 +801,10 @@ describe('Issue 34: passkey prompt on the dashboard', () => {
   });
 });
 
-describe('Issue 77: AI connect modal on the dashboard', () => {
+describe('Issue 77 + 84: AI connect integrated into AI quiz creation modal', () => {
   const routes = { '/': <DashboardPage />, '/login': <div>Login Screen</div> };
 
-  it('opens the AI connect modal from the header, shows ChatGPT/Claude guides and revokes a grant, while keeping prompt-copy creation', async () => {
+  it('opens the AI creation modal on the ChatGPT/Claude connect tab, removes header AI connect button, revokes a grant, and keeps prompt-copy tab', async () => {
     const user = userEvent.setup();
     const repositories = createTestRepositories();
     await signUpUser(repositories, 'connect@example.com');
@@ -818,15 +820,20 @@ describe('Issue 77: AI connect modal on the dashboard', () => {
 
     await screen.findByText('まだ問題集がありません');
 
-    // Existing prompt-copy flow remains available
-    expect(screen.getAllByRole('button', { name: /AIで問題集を作る/ }).length).toBeGreaterThanOrEqual(
-      1,
-    );
+    // Header no longer has a separate "AI連携" button
+    expect(screen.queryByRole('button', { name: 'AI連携' })).not.toBeInTheDocument();
 
-    // Open AI connect modal from header
-    await user.click(screen.getByRole('button', { name: 'AI連携' }));
-    const dialog = await screen.findByRole('dialog', { name: /AI連携/ });
-    expect(within(dialog).getByDisplayValue('https://quiz-studio-mcp.takutakus.com/mcp')).toBeInTheDocument();
+    // Open "AIで問題集を作る" modal -> defaults to ChatGPT/Claude connect tab
+    const aiButtons = screen.getAllByRole('button', { name: 'AIで問題集を作る' });
+    await user.click(aiButtons[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'AIで問題集を作る' });
+    expect(within(dialog).getByRole('tab', { name: 'ChatGPT・Claude 連携' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(
+      within(dialog).getByDisplayValue('https://quiz-studio-mcp.takutakus.com/mcp'),
+    ).toBeInTheDocument();
 
     // Switch to Claude instructions
     await user.click(within(dialog).getByRole('tab', { name: 'Claude' }));
@@ -841,5 +848,11 @@ describe('Issue 77: AI connect modal on the dashboard', () => {
       expect(revokeOAuthGrant).toHaveBeenCalledWith('client-chatgpt');
     });
     expect(await within(dialog).findByText('ChatGPT の連携を解除しました。')).toBeInTheDocument();
+
+    // Prompt-copy flow remains available in the second tab
+    await user.click(within(dialog).getByRole('tab', { name: 'プロンプトをコピー' }));
+    expect(
+      within(dialog).getByRole('button', { name: /ChatGPT用のプロンプトをコピー/ }),
+    ).toBeInTheDocument();
   });
 });

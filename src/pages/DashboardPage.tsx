@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, BookOpen, RefreshCw } from 'lucide-react';
-import { AiConnectModal } from '../components/AiConnectModal';
 import { AiQuizCreationModal } from '../components/AiQuizCreationModal';
 import { CsvUploadModal } from '../components/CsvUploadModal';
 import { InstallAppBanner } from '../components/InstallAppBanner';
@@ -32,7 +31,6 @@ export function DashboardPage() {
     studyRepository,
   });
   const [isAiCreationOpen, setIsAiCreationOpen] = useState(false);
-  const [isAiConnectOpen, setIsAiConnectOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isPasskeyOpen, setIsPasskeyOpen] = useState(false);
   const [sharingQuiz, setSharingQuiz] = useState<QuizSummary | null>(null);
@@ -50,7 +48,6 @@ export function DashboardPage() {
     authRepository,
     isInteracting:
       isAiCreationOpen ||
-      isAiConnectOpen ||
       isUploadOpen ||
       isPasskeyOpen ||
       sharingQuiz !== null ||
@@ -111,7 +108,6 @@ export function DashboardPage() {
     <div className="min-h-screen bg-slate-50">
       <DashboardHeader
         email={user?.email}
-        onOpenAiConnect={() => setIsAiConnectOpen(true)}
         onOpenPasskeySettings={() => setIsPasskeyOpen(true)}
         onSignOut={handleSignOut}
       />
@@ -188,15 +184,11 @@ export function DashboardPage() {
         )}
       </main>
 
-      <AiConnectModal
-        isOpen={isAiConnectOpen}
-        onClose={() => setIsAiConnectOpen(false)}
-        authRepository={authRepository}
-      />
       <AiQuizCreationModal
         isOpen={isAiCreationOpen}
         onClose={() => setIsAiCreationOpen(false)}
         onSave={handleUploadSave}
+        authRepository={authRepository}
       />
       <CsvUploadModal
         isOpen={isUploadOpen}
