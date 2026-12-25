@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from './App';
 import { buildQuestion } from './test/fixtures';
 import { renderWithApp } from './test/renderWithApp';
@@ -142,6 +142,45 @@ describe('App route protection & auth state sync', () => {
 
     expect(
       await screen.findByText('「Google経由インポート」（1問）をマイ問題集にインポートしました。'),
+    ).toBeInTheDocument();
+  });
+
+  it('offers a passkey only after the shared quiz is imported, and keeps the import notice', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories, 'owner@example.com');
+    const sharedQuiz = await seedQuiz(repositories, owner.id, { title: '共有クイズ' });
+    const share = await repositories.quizRepository.enableShare(sharedQuiz.id, owner.id);
+    await signUpUser(repositories, 'friend@example.com');
+    await repositories.authRepository.signOut();
+    vi.spyOn(repositories.authRepository, 'isPasskeySupported').mockReturnValue(true);
+    vi.spyOn(repositories.authRepository, 'listPasskeys').mockResolvedValue([]);
+    let startImport!: () => void;
+    const importShared = repositories.quizRepository.importByShareToken.bind(
+      repositories.quizRepository,
+    );
+    vi.spyOn(repositories.quizRepository, 'importByShareToken').mockImplementation(
+      async (...args) => {
+        await new Promise<void>((resolve) => (startImport = resolve));
+        return importShared(...args);
+      },
+    );
+
+    renderWithApp(<AppRoutes />, { repositories, initialEntries: [`/share/${share.token}`] });
+    await user.type(await screen.findByLabelText('メールアドレス'), 'friend@example.com');
+    await user.type(screen.getByLabelText('パスワード'), 'password123');
+    await user.click(screen.getByRole('button', { name: 'ログイン' }));
+
+    expect(await screen.findByText('共有された問題集を読み込んでいます')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    startImport();
+
+    expect(
+      await screen.findByRole('dialog', { name: 'パスキーを登録しませんか？' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'あとで設定する' }));
+    expect(
+      screen.getByText('「共有クイズ」（1問）をマイ問題集にインポートしました。'),
     ).toBeInTheDocument();
   });
 });
