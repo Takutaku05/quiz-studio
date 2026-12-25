@@ -52,3 +52,4 @@ Supabase（Auth + PostgreSQL + RLS）実装と `localStorage` 実装をリポジ
 | Bolt 17 | 「ホーム画面に追加」の案内 | Presentation | スマホ・iPad のダッシュボードに案内バナー。Android は `beforeinstallprompt` のボタン、iOS は手順表示、30 日間の非表示 |
 | Bolt 18 | ダッシュボードの軽量化（一覧・苦手問題数） | DB / Repository / UI (Dashboard) | 問題数のみの一覧取得、`list_quiz_weak_summaries` による問題集ごとの苦手数集計、1,000行上限で切り捨てられないこと |
 | Bolt 19 | 複数正解の問題（複数選択） | Domain / DB / Repository / UI | `answer` のカンマ区切り・配列の検証、完全一致の採点、「◯つ選んでください」と確定操作、`correct_answers` 列、旧形式データの読み込み |
+| Bolt 20 | テスト駆動開発の土台 | Test / CI | 画面テストの共通ヘルパー、カバレッジ計測としきい値、未検証だった処理のテスト、テストの書き方（[docs/testing.md](../testing.md)） |
