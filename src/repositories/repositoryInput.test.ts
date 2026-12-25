@@ -2,11 +2,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { buildQuestion } from '../test/fixtures';
 import { LocalAuthRepository, LocalQuizRepository } from './localStorageRepositories';
-import { SupabaseAuthRepository, SupabaseQuizRepository } from './supabaseRepositories';
+import { SupabaseAuthRepository } from './supabaseAuthRepository';
+import { SupabaseQuizRepository } from './supabaseQuizRepository';
 import type { AuthRepository, QuizRepository } from './types';
 
 const INVALID_EMAIL = '有効なメールアドレスを入力してください。';
 const SHORT_PASSWORD = 'パスワードは6文字以上で入力してください。';
+const WRONG_CREDENTIALS = 'メールアドレスまたはパスワードが正しくありません。';
 const BLANK_TITLE = '問題集タイトルを入力してください。';
 const NO_QUESTIONS = '問題が1問も含まれていません。';
 
@@ -38,6 +40,17 @@ function supabaseVersion(): Version {
     data: { user: { id: 'u1', email, created_at: '2026-01-01T00:00:00Z' }, session: {} },
     error: null,
   }));
+  const signInWithPassword = async (input: { email: string; password: string }) => {
+    const found = signUp.mock.calls.some(
+      ([saved]) => saved.email === input.email && saved.password === input.password,
+    );
+    return found
+      ? {
+          data: { user: { id: 'u1', email: input.email, created_at: '2026-01-01T00:00:00Z' } },
+          error: null,
+        }
+      : { data: { user: null }, error: { message: 'Invalid login credentials' } };
+  };
   const rpc = vi.fn(async (_name: string, _params: { p_title: string }) => ({
     data: 'q1',
     error: null,
@@ -50,7 +63,11 @@ function supabaseVersion(): Version {
       error: null,
     }),
   };
-  const client = { auth: { signUp }, from: () => builder, rpc } as unknown as SupabaseClient;
+  const client = {
+    auth: { signUp, signInWithPassword },
+    from: () => builder,
+    rpc,
+  } as unknown as SupabaseClient;
   return {
     auth: new SupabaseAuthRepository(client),
     quiz: new SupabaseQuizRepository(client),
@@ -88,6 +105,22 @@ describe.each([
     const { auth, savedAccounts } = createVersion();
     await expect(auth.signUp(email, password)).resolves.toMatchObject({ email: savedEmail });
     expect(savedAccounts()).toEqual([{ email: savedEmail, password }]);
+  });
+
+  it('signIn normalizes the email but not the password', async () => {
+    const { auth } = createVersion();
+    await auth.signUp('a@example.com', 'Secret1');
+    await expect(auth.signIn(' A@Example.COM　', 'Secret1')).resolves.toMatchObject({
+      email: 'a@example.com',
+    });
+    await expect(auth.signIn('a@example.com', 'secret1')).rejects.toThrow(
+      new Error(WRONG_CREDENTIALS),
+    );
+  });
+
+  it('signIn does not check the format, and reports wrong credentials instead', async () => {
+    const { auth } = createVersion();
+    await expect(auth.signIn('not-an-email', '1')).rejects.toThrow(new Error(WRONG_CREDENTIALS));
   });
 
   it.each([

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
 import type { User } from '../domain/types';
-import { EmailConfirmationRequiredError } from '../repositories/supabaseRepositories';
+import { EmailConfirmationRequiredError } from '../repositories/supabaseAuthErrors';
 import { buildQuestion } from '../test/fixtures';
 import { renderRoutes, renderWithApp } from '../test/renderWithApp';
 import {

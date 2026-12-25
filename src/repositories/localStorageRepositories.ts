@@ -9,6 +9,7 @@ import type {
   SharedQuizSummary,
   User,
 } from '../domain/types';
+import { normalizeEmail, validateQuizInput, validateSignUpInput } from './inputValidation';
 import { purgeLocalStudyData } from './localStudyRepository';
 import type { AuthRepository, CreateQuizInput, QuizRepository } from './types';
 
@@ -117,13 +118,7 @@ export class LocalAuthRepository implements AuthRepository {
   }
 
   async signUp(email: string, password: string): Promise<User> {
-    const normalizedEmail = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      throw new Error('有効なメールアドレスを入力してください。');
-    }
-    if (password.length < 6) {
-      throw new Error('パスワードは6文字以上で入力してください。');
-    }
+    const normalizedEmail = validateSignUpInput(email, password);
 
     const users = readJson<StoredUser[]>(STORAGE_KEYS.USERS, []);
     if (users.some((u) => u.email === normalizedEmail)) {
@@ -145,7 +140,7 @@ export class LocalAuthRepository implements AuthRepository {
   }
 
   async signIn(email: string, password: string): Promise<User> {
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = normalizeEmail(email);
     const users = readJson<StoredUser[]>(STORAGE_KEYS.USERS, []);
     const found = users.find(
       (u) => u.email === normalizedEmail && u.password === password,
@@ -228,13 +223,7 @@ export class LocalQuizRepository implements QuizRepository {
   }
 
   async create(userId: string, input: CreateQuizInput): Promise<Quiz> {
-    const title = input.title.trim();
-    if (!title) {
-      throw new Error('問題集タイトルを入力してください。');
-    }
-    if (input.questions.length === 0) {
-      throw new Error('問題が1問も含まれていません。');
-    }
+    const title = validateQuizInput(input);
 
     const quizId = generateId();
     const questions: Question[] = input.questions.map((q, index) => ({
