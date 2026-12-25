@@ -6,14 +6,13 @@ Issue #50 に基づき、今後の開発をテスト駆動で進められるよ�
 対象外: アプリ本体（`src/` のテスト以外）の動作変更・リファクタリング、`supabase/migrations/` の SQL（RLS・DB 関数）を実際の DB で動かすテスト、実ブラウザでの E2E テスト。
 
 ## Design Notes
-- **共通ヘルパー (`src/test/`)**: 画面テストの準備を4つに分ける。使い方は [docs/testing.md](../testing.md) に書く。
+- **共通ヘルパー (`src/test/`)**: 画面テストの準備を3つに分ける。使い方は [docs/testing.md](../testing.md) に書く。
   - `fixtures.ts`: 問題データ。`buildQuestion(overrides)` は、そのまま保存できる2択の問題を返す。テストでは確かめたい項目だけを上書きする。
-  - `repositories.ts`: `createTestRepositories(overrides)` が認証・問題集・学習記録の localStorage 版をまとめて作る。`signUpUser` / `seedQuiz` がユーザーと問題集を用意する。
-  - `authRepositories.ts`: 認証の差し替え。`stubAuthRepository(overrides)` は一部のメソッドだけを置き換え、`createEmittingAuthRepository()` は `onAuthStateChange` の通知をテストから送る。
+  - `repositories.ts`: `createTestRepositories(overrides)` が認証・問題集・学習記録の localStorage 版をまとめて作り、`signUpUser` / `seedQuiz` がユーザーと問題集を用意する。`EmittingAuthRepository` は `onAuthStateChange` の通知をテストから送る。
   - `renderWithApp.tsx`: `AppProvider` + `MemoryRouter` の描画。`renderRoutes` はパスと画面の対応を受け取り、`renderWithApp` は任意の要素を描画する。
-- **本物に近い準備を優先する**: 画面テストは localStorage 版のリポジトリをそのまま使い、失敗や通信の順番を再現するときだけ差し替える。
+- **本物に近い準備を優先する**: 画面テストは localStorage 版のリポジトリをそのまま使い、失敗や通信の順番を再現するときだけ、必要なメソッドを `vi.spyOn` で差し替える。
 - **カバレッジ (`vite.config.ts`)**: `@vitest/coverage-v8` で測る。対象は `src/` のうち、テスト・`src/test/`・型だけのファイル・起動処理（`main.tsx`）を除いたもの。テストから一度も読み込まれないファイルも 0% として数える。
-- **しきい値**: 行・文・関数・分岐の4つを全体で設定する。導入時の実測値を少し下回る値にし、テストの無いコードが増えると失敗するようにする。
+- **しきい値**: 行・文・関数・分岐の4つを全体で設定する。導入時の実測値（行 95.1%、分岐 88.2%、関数 94.7%）を1ポイントほど下回る値にし、テストの無いコードが増えると失敗するようにする。
 - **CI**: `npm test` の代わりに `npm run test:coverage` を実行する。テストの失敗と、しきい値の不足のどちらでも CI が失敗する。
 
 ## Requirements & Acceptance Criteria
