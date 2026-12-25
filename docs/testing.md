@@ -1,6 +1,6 @@
 # テストの進め方
 
-> 最終更新: 2026-12-25（Issue #50・#45 を反映）
+> 最終更新: 2026-12-25（Issue #50・#45・#73 を反映）
 
 Quiz Studio のテストの書き方をまとめる。設計の経緯は [Bolt 20](bolts/bolt-20-test-foundation.md) を参照。
 
@@ -40,6 +40,7 @@ Quiz Studio のテストの書き方をまとめる。設計の経緯は [Bolt 2
 | `src/components/` | props による表示の出し分けと、操作したときのコールバック |
 | `src/context/` | 認証状態の移り変わり |
 | `src/pages/` | 利用者の操作の流れ。リポジトリは localStorage 版をそのまま使う |
+| `workers/` | Worker の `fetch` に送ったリクエストへの応答。ファイルの先頭に `// @vitest-environment node` を書き、ブラウザではなく Node の環境で動かす |
 
 書き方:
 
@@ -112,7 +113,7 @@ authRepository.emit({ id: 'u1', email: 'a@example.com', createdAt: '2026-01-01T0
 
 ## 5. カバレッジ
 
-- 対象は `src/` の、テスト・`src/test/`・型だけのファイル・`main.tsx` を除いたもの。設定としきい値は `vite.config.ts` の `test.coverage` にある。
+- 対象は `src/` と `workers/` の、テスト・`src/test/`・型だけのファイル・`main.tsx` を除いたもの。設定としきい値は `vite.config.ts` の `test.coverage` にある。
 - しきい値は全体の値で、実測値を少し下回るように決めている。カバレッジが上がったら引き上げてよい。下げるときは、理由を PR に書く。
 - カバレッジは抜けを見つけるための目安で、行が実行されたことしか分からない。数字を上げるためだけのテストは書かない。
 - 次のものは単体・結合テストの対象外。変更したときは手動で確かめる。

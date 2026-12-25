@@ -4,5 +4,6 @@ import { afterEach } from 'vitest';
 
 afterEach(() => {
   cleanup();
-  localStorage.clear();
+  // Worker のテストは Node 環境で動き、localStorage が無い
+  globalThis.localStorage?.clear();
 });
