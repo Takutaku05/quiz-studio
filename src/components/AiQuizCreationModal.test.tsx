@@ -1,17 +1,46 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_MCP_SERVER_URL } from '../domain/aiConnect';
 import { CHATGPT_PROJECT_PROMPT } from '../domain/chatgptPrompt';
 import { AiQuizCreationModal } from './AiQuizCreationModal';
 
-describe('Bolt 15: AiQuizCreationModal 2-step flow', () => {
+async function openPromptTab(user: UserEvent) {
+  await user.click(screen.getByRole('tab', { name: 'プロンプトをコピー' }));
+}
+
+describe('Bolt 15 + Issue 84: AiQuizCreationModal', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('shows step 1 guide, toggles prompt preview, and hides paste form initially', async () => {
+  it('opens on the ChatGPT/Claude connect tab by default and switches to the prompt-copy tab', async () => {
     const user = userEvent.setup();
     render(<AiQuizCreationModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+
+    expect(screen.getByRole('heading', { name: 'AIで問題集を作る' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'ChatGPT・Claude 連携' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('tab', { name: 'プロンプトをコピー' })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    );
+    expect(screen.getByDisplayValue(DEFAULT_MCP_SERVER_URL)).toBeInTheDocument();
+
+    await openPromptTab(user);
+    expect(screen.getByRole('tab', { name: 'プロンプトをコピー' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByText(/① 下のボタンで ChatGPT 用のプロンプトをコピーします/)).toBeInTheDocument();
+  });
+
+  it('shows step 1 guide, toggles prompt preview, and hides paste form initially in prompt tab', async () => {
+    const user = userEvent.setup();
+    render(<AiQuizCreationModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    await openPromptTab(user);
 
     expect(screen.getByRole('heading', { name: 'AIで問題集を作る' })).toBeInTheDocument();
     expect(screen.getByText(/① 下のボタンで ChatGPT 用のプロンプトをコピーします/)).toBeInTheDocument();
@@ -46,6 +75,7 @@ describe('Bolt 15: AiQuizCreationModal 2-step flow', () => {
       .mockResolvedValue(undefined);
 
     render(<AiQuizCreationModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    await openPromptTab(user);
 
     await user.click(screen.getByRole('button', { name: /ChatGPT用のプロンプトをコピー/ }));
 
@@ -74,6 +104,7 @@ describe('Bolt 15: AiQuizCreationModal 2-step flow', () => {
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('NotAllowedError'));
 
     render(<AiQuizCreationModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    await openPromptTab(user);
 
     await user.click(screen.getByRole('button', { name: /ChatGPT用のプロンプトをコピー/ }));
 
@@ -93,6 +124,7 @@ describe('Bolt 15: AiQuizCreationModal 2-step flow', () => {
       .mockResolvedValue(undefined);
 
     render(<AiQuizCreationModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    await openPromptTab(user);
 
     await user.click(
       screen.getByRole('button', { name: /すでに生成結果をお持ちの場合はこちら/ }),
@@ -114,6 +146,7 @@ describe('Bolt 15: AiQuizCreationModal 2-step flow', () => {
       .mockRejectedValueOnce(new Error('Clipboard unavailable'));
 
     render(<AiQuizCreationModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    await openPromptTab(user);
 
     await user.click(
       screen.getByRole('button', { name: /すでに生成結果をお持ちの場合はこちら/ }),
@@ -166,6 +199,7 @@ describe('Bolt 15: AiQuizCreationModal 2-step flow', () => {
     );
 
     render(<AiQuizCreationModal isOpen={true} onClose={onClose} onSave={onSave} />);
+    await openPromptTab(user);
 
     await user.click(screen.getByRole('button', { name: /ChatGPT用のプロンプトをコピー/ }));
     await screen.findByLabelText('問題集タイトル');
@@ -198,6 +232,7 @@ describe('Bolt 15: AiQuizCreationModal 2-step flow', () => {
   it('preserves manually entered title, reports JSON/CSV validation errors, and supports clearing', async () => {
     const user = userEvent.setup();
     render(<AiQuizCreationModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    await openPromptTab(user);
 
     await user.click(
       screen.getByRole('button', { name: /すでに生成結果をお持ちの場合はこちら/ }),
@@ -239,6 +274,7 @@ describe('Bolt 15: AiQuizCreationModal 2-step flow', () => {
     const { rerender } = render(
       <AiQuizCreationModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />,
     );
+    await openPromptTab(user);
 
     await user.click(
       screen.getByRole('button', { name: /すでに生成結果をお持ちの場合はこちら/ }),
@@ -251,6 +287,12 @@ describe('Bolt 15: AiQuizCreationModal 2-step flow', () => {
     rerender(<AiQuizCreationModal isOpen={false} onClose={vi.fn()} onSave={vi.fn()} />);
     rerender(<AiQuizCreationModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
 
+    // Resets to initial connect tab and resets prompt step to step 1
+    expect(screen.getByRole('tab', { name: 'ChatGPT・Claude 連携' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await openPromptTab(user);
     expect(
       screen.getByText(/① 下のボタンで ChatGPT 用のプロンプトをコピーします/),
     ).toBeInTheDocument();
@@ -263,6 +305,7 @@ describe('Bolt 15: AiQuizCreationModal 2-step flow', () => {
     const onSave = vi.fn().mockRejectedValue(new Error('ネットワークエラーで保存できませんでした'));
 
     render(<AiQuizCreationModal isOpen={true} onClose={onClose} onSave={onSave} />);
+    await openPromptTab(user);
 
     await user.click(
       screen.getByRole('button', { name: /すでに生成結果をお持ちの場合はこちら/ }),
@@ -281,5 +324,60 @@ describe('Bolt 15: AiQuizCreationModal 2-step flow', () => {
     );
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '保存' })).toBeEnabled();
+  });
+
+  it('handles Escape for revoke confirmation, blocks close while revoking, and closes on Escape otherwise', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    let resolveRevoke: (() => void) | undefined;
+    const authRepository = {
+      getCurrentUser: vi.fn().mockResolvedValue(null),
+      signUp: vi.fn(),
+      signIn: vi.fn(),
+      signInWithGoogle: vi.fn(),
+      signOut: vi.fn(),
+      listOAuthGrants: vi.fn().mockResolvedValue([
+        { clientId: 'client-1', clientName: 'ChatGPT', grantedAt: '2026-12-25T08:00:00Z' },
+      ]),
+      revokeOAuthGrant: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveRevoke = resolve;
+          }),
+      ),
+    };
+
+    render(
+      <AiQuizCreationModal
+        isOpen={true}
+        onClose={onClose}
+        onSave={vi.fn()}
+        authRepository={authRepository}
+      />,
+    );
+
+    expect(await screen.findByText('ChatGPT', { selector: 'p' })).toBeInTheDocument();
+
+    // Open confirmation -> Escape cancels confirmation without closing modal
+    await user.click(screen.getByRole('button', { name: '解除' }));
+    expect(screen.getByRole('button', { name: '解除を確定' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: '解除を確定' })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Start revoking -> Escape cannot close modal
+    await user.click(screen.getByRole('button', { name: '解除' }));
+    await user.click(screen.getByRole('button', { name: '解除を確定' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    resolveRevoke?.();
+    await waitFor(() => {
+      expect(screen.queryByText('ChatGPT', { selector: 'p' })).not.toBeInTheDocument();
+    });
+
+    // Now Escape closes modal
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
