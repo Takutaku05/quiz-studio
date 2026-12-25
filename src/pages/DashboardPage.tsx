@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  AlertCircle,
   BookOpen,
   CheckCircle2,
   Download,
@@ -9,6 +10,7 @@ import {
   LogOut,
   Play,
   Plus,
+  RefreshCw,
   Share2,
   Sparkles,
   Trash2,
@@ -41,13 +43,16 @@ export function DashboardPage() {
   const [sessionsByQuiz, setSessionsByQuiz] = useState<Map<string, QuizSession>>(new Map());
   const [weakByQuiz, setWeakByQuiz] = useState<Map<string, QuizWeakSummary>>(new Map());
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const latestLoadId = useRef(0);
   const [isAiCreationOpen, setIsAiCreationOpen] = useState(false);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isPasskeyOpen, setIsPasskeyOpen] = useState(false);
   const [sharingQuiz, setSharingQuiz] = useState<QuizSummary | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [downloadingXlsx, setDownloadingXlsx] = useState(false);
-  const [templateError, setTemplateError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<ImportSharedQuizResult | null>(() => {
     const state = location.state as { importNotice?: ImportSharedQuizResult } | null;
     return state?.importNotice ?? null;
@@ -61,15 +66,23 @@ export function DashboardPage() {
     }
   }, [location.pathname, location.state, navigate]);
 
+  // Never rejects: a failed load is shown in place of the list, so callers that reload after
+  // saving or deleting do not mistake it for a failure of their own.
   const loadQuizzes = useCallback(async () => {
     if (!userId) return;
+    const loadId = ++latestLoadId.current;
     setLoading(true);
+    let list: QuizSummary[] | null = null;
     try {
-      const list = await quizRepository.listSummariesByUser(userId);
-      setQuizzes(list);
-    } finally {
-      setLoading(false);
+      list = await quizRepository.listSummariesByUser(userId);
+    } catch {
+      // Handled below as a failed load.
     }
+    // A newer load has started: its result wins, whichever finishes first.
+    if (loadId !== latestLoadId.current) return;
+    if (list) setQuizzes(list);
+    setLoadFailed(!list);
+    setLoading(false);
   }, [quizRepository, userId]);
 
   useEffect(() => {
@@ -110,25 +123,40 @@ export function DashboardPage() {
   };
 
   const handleDelete = async (quizId: string) => {
-    if (!userId) return;
-    await quizRepository.delete(quizId, userId);
+    if (!userId || deleting) return;
+    setDeleting(true);
+    setActionError(null);
+    try {
+      await quizRepository.delete(quizId, userId);
+    } catch {
+      setActionError('問題集を削除できませんでした。通信環境を確認して、もう一度お試しください。');
+      return;
+    } finally {
+      setDeleting(false);
+    }
     setConfirmDeleteId(null);
     await loadQuizzes();
   };
 
   const handleSignOut = async () => {
-    await signOut();
+    setActionError(null);
+    try {
+      await signOut();
+    } catch {
+      setActionError('ログアウトできませんでした。通信環境を確認して、もう一度お試しください。');
+      return;
+    }
     navigate('/login', { replace: true });
   };
 
   const handleDownloadXlsxTemplate = async () => {
     if (downloadingXlsx) return;
     setDownloadingXlsx(true);
-    setTemplateError(null);
+    setActionError(null);
     try {
       await downloadXlsxTemplate();
     } catch {
-      setTemplateError('テンプレートExcelの生成に失敗しました。');
+      setActionError('テンプレートExcelの生成に失敗しました。');
     } finally {
       setDownloadingXlsx(false);
     }
@@ -169,15 +197,15 @@ export function DashboardPage() {
       <main className="max-w-4xl mx-auto px-4 py-6 sm:py-8">
         <InstallAppBanner />
 
-        {templateError && (
+        {actionError && (
           <div
             role="alert"
-            className="mb-6 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 flex items-center justify-between gap-3 text-sm text-rose-700"
+            className="sticky top-20 z-10 mb-6 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 flex items-center justify-between gap-3 text-sm text-rose-700"
           >
-            <span>{templateError}</span>
+            <span>{actionError}</span>
             <button
               type="button"
-              onClick={() => setTemplateError(null)}
+              onClick={() => setActionError(null)}
               aria-label="エラー通知を閉じる"
               className="p-1 rounded-lg text-rose-600 hover:bg-rose-100 cursor-pointer"
             >
@@ -269,6 +297,26 @@ export function DashboardPage() {
 
         {loading ? (
           <div className="text-center py-12 text-slate-500 text-sm">読み込み中...</div>
+        ) : loadFailed ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-12 text-center">
+            <AlertCircle className="w-10 h-10 text-rose-400 mx-auto mb-3" />
+            <div role="alert">
+              <p className="text-slate-700 font-medium">問題集を読み込めませんでした</p>
+              <p className="text-sm text-slate-500 mt-1">
+                通信環境を確認して、「再読み込み」を押してください。
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void loadQuizzes();
+              }}
+              className="mt-5 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>再読み込み</span>
+            </button>
+          </div>
         ) : quizzes.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-12 text-center">
             <BookOpen className="w-10 h-10 text-slate-300 mx-auto mb-3" />
@@ -357,10 +405,12 @@ export function DashboardPage() {
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
+                          // Not `disabled`: that would drop keyboard focus, which a retry needs.
+                          aria-disabled={deleting}
                           onClick={() => handleDelete(quiz.id)}
-                          className="px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+                          className="px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer aria-disabled:opacity-60"
                         >
-                          削除を確定
+                          {deleting ? '削除中...' : '削除を確定'}
                         </button>
                         <button
                           type="button"
