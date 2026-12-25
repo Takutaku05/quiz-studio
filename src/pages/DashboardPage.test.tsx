@@ -754,3 +754,47 @@ describe('DashboardPage: failures', () => {
     );
   });
 });
+
+describe('Issue 34: passkey prompt on the dashboard', () => {
+  /** パスキーに対応し、まだ 1 件も登録していないユーザーでログインする。 */
+  async function signInWithoutPasskeys() {
+    const repositories = createTestRepositories();
+    await signUpUser(repositories);
+    const { authRepository } = repositories;
+    vi.spyOn(authRepository, 'isPasskeySupported').mockReturnValue(true);
+    const listPasskeys = vi.spyOn(authRepository, 'listPasskeys').mockResolvedValue([]);
+    return { repositories, listPasskeys };
+  }
+
+  const routes = { '/': <DashboardPage />, '/login': <div>Login Screen</div> };
+  const promptName = { name: 'パスキーを登録しませんか？' };
+
+  it('offers to register a passkey once, and does not ask again after postponing', async () => {
+    const user = userEvent.setup();
+    const { repositories } = await signInWithoutPasskeys();
+    const { unmount } = renderRoutes(routes, { repositories });
+
+    expect(await screen.findByRole('dialog', promptName)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'あとで設定する' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    unmount();
+
+    renderRoutes(routes, { repositories });
+    await screen.findByText('まだ問題集がありません');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('does not appear over a dialog that was opened while checking', async () => {
+    const user = userEvent.setup();
+    const { repositories, listPasskeys } = await signInWithoutPasskeys();
+    let finish!: (passkeys: []) => void;
+    listPasskeys.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    renderRoutes(routes, { repositories });
+
+    await user.click(await screen.findByRole('button', { name: '新規問題集アップロード' }));
+    await act(async () => finish([]));
+
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.queryByRole('dialog', promptName)).not.toBeInTheDocument();
+  });
+});

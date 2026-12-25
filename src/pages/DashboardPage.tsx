@@ -4,6 +4,7 @@ import { AlertCircle, BookOpen, RefreshCw } from 'lucide-react';
 import { AiQuizCreationModal } from '../components/AiQuizCreationModal';
 import { CsvUploadModal } from '../components/CsvUploadModal';
 import { InstallAppBanner } from '../components/InstallAppBanner';
+import { PasskeyPromptModal } from '../components/PasskeyPromptModal';
 import { PasskeySettingsModal } from '../components/PasskeySettingsModal';
 import { ShareQuizModal } from '../components/ShareQuizModal';
 import { CreateQuizActions } from '../components/dashboard/CreateQuizActions';
@@ -14,6 +15,7 @@ import { useApp } from '../context/AppContext';
 import { downloadCsvTemplate } from '../domain/csvTemplate';
 import type { ImportSharedQuizResult, ParsedQuestion, QuizSummary } from '../domain/types';
 import { downloadXlsxTemplate } from '../domain/xlsxTemplate';
+import { usePasskeyPrompt } from '../lib/usePasskeyPrompt';
 import { useQuizDeletion } from '../lib/useQuizDeletion';
 import { useQuizList } from '../lib/useQuizList';
 
@@ -41,6 +43,16 @@ export function DashboardPage() {
       onDeleted: loadQuizzes,
       onErrorChange: setActionError,
     });
+  const { isPromptOpen, closePrompt } = usePasskeyPrompt({
+    userId,
+    authRepository,
+    isInteracting:
+      isAiCreationOpen ||
+      isUploadOpen ||
+      isPasskeyOpen ||
+      sharingQuiz !== null ||
+      confirmingQuizId !== null,
+  });
   const [importNotice, setImportNotice] = useState<ImportSharedQuizResult | null>(() => {
     const state = location.state as { importNotice?: ImportSharedQuizResult } | null;
     return state?.importNotice ?? null;
@@ -193,6 +205,9 @@ export function DashboardPage() {
         quizRepository={quizRepository}
         onClose={() => setSharingQuiz(null)}
       />
+      {isPromptOpen && (
+        <PasskeyPromptModal key={userId} authRepository={authRepository} onClose={closePrompt} />
+      )}
     </div>
   );
 }
