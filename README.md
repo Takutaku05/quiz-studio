@@ -112,7 +112,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 6. `supabase/migrations/20261225000000_add_answer_id_to_record_question_answer.sql`
    - 再送された解答を二重に数えないための `question_stats.recent_answer_ids` と、解答 ID を受け取る `record_question_answer`。**新しい画面をデプロイする前に適用してください**（旧バージョンの画面は適用後もそのまま動きます）
 7. `supabase/migrations/20261225120000_restrict_oauth_clients.sql`
-   - 連携アプリ（ChatGPT）のトークンでできる操作を、自分の問題集の参照と、新しい問題集の作成だけに制限。**OAuth サーバーを有効にする前に適用してください**
+   - 連携アプリ（ChatGPT・Claude）のトークンでできる操作を、自分の問題集の参照と、新しい問題集の作成だけに制限。**OAuth サーバーを有効にする前に適用してください**
 
 ### 2. Google OAuth ログイン設定（任意）
 
@@ -126,7 +126,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 2. WebAuthn Relying Party を設定します（例: Display Name `Quiz Studio` / Relying Party ID `<your-domain>` / Origins `https://<your-domain>`、ローカル時は `localhost`）。
 3. メールアドレスまたは Google で一度ログインし、ダッシュボード右上の「パスキー設定」からパスキーを登録すると、次回以降 `/login` の「パスキーでログイン」が利用できます。対応ブラウザでは、メール欄の入力候補からもパスキーを選べます。パスキーが未登録の場合は、ログイン後のダッシュボードで一度だけ登録の案内が表示されます。
 
-### 4. ChatGPT 連携（OAuth サーバー）設定（任意）
+### 4. ChatGPT・Claude 連携（OAuth サーバー）設定（任意）
 
 マイグレーションとアプリのデプロイが済んでから、Supabase Dashboard の `Authentication -> OAuth Server` で OAuth サーバーと Dynamic Client Registration を有効化し、Authorization Path を `/oauth/consent` にします。順番と注意点は [`docs/requirements-chatgpt-connect.md`](docs/requirements-chatgpt-connect.md) §3.5 を参照してください。
 
@@ -145,7 +145,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 npm run deploy
 ```
 
-ChatGPT から問題集を保存する MCP サーバー（`workers/mcp/`）は、本アプリとは別の Worker です。Supabase の接続先は `.env.local` から渡します。Fork した場合は `workers/mcp/wrangler.jsonc` の `routes` と `APP_URL` を書き換えてください。
+ChatGPT・Claude から問題集を保存する MCP サーバー（`workers/mcp/`）は、本アプリとは別の Worker です。Supabase の接続先は `.env.local` から渡します。Fork した場合は `workers/mcp/wrangler.jsonc` の `routes` と `APP_URL` を書き換えてください。
 
 ```bash
 npm run mcp:deploy
@@ -169,7 +169,7 @@ npm run mcp:deploy
 │   ├── pages/                 # LoginPage / DashboardPage / QuizPlayPage / ShareImportPage
 │   ├── repositories/          # Supabase / localStorage リポジトリ実装とインターフェース
 │   └── test/                  # テストの共通ヘルパー（問題データ・リポジトリ・描画）
-├── workers/mcp/               # ChatGPT から問題集を保存する MCP サーバー（本アプリとは別の Worker）
+├── workers/mcp/               # ChatGPT・Claude から問題集を保存する MCP サーバー（本アプリとは別の Worker）
 ├── supabase/migrations/       # PostgreSQL テーブル・RLS・RPC マイグレーション
 ├── supabase/tests/            # RLS のテスト（PGlite）
 ├── .env.example               # 環境変数テンプレート

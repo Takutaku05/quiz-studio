@@ -2,14 +2,18 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Check, Link2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { isAuthorizationId, isChatGptRedirectUrl } from '../domain/oauthConsent';
+import {
+  identifyOAuthClient,
+  isAuthorizationId,
+  type OAuthClientName,
+} from '../domain/oauthConsent';
 import type { OAuthAuthorization, OAuthDecision } from '../domain/types';
 import { redirectToExternal } from '../lib/externalRedirect';
 import { OAUTH_REQUEST_EXPIRED_MESSAGE } from '../repositories/supabaseAuthErrors';
 
-const UNSUPPORTED_MESSAGE = 'この環境では、ChatGPT との連携に対応していません。';
-const NOT_CHATGPT_MESSAGE =
-  'ChatGPT 以外のアプリからの要求のため、許可できません。心当たりが無い場合は、この画面を閉じてください。';
+const UNSUPPORTED_MESSAGE = 'この環境では、ChatGPT・Claude との連携に対応していません。';
+const NOT_ALLOWED_CLIENT_MESSAGE =
+  'ChatGPT・Claude 以外のアプリからの要求のため、許可できません。心当たりが無い場合は、この画面を閉じてください。';
 
 const ALLOWED_ACTIONS = [
   '自分の問題集を見る',
@@ -20,9 +24,9 @@ const DENIED_ACTIONS = ['問題集の変更・削除', '問題集の共有', '�
 
 type ConsentState =
   | { phase: 'loading' }
-  | { phase: 'asking'; submitting: boolean; error: string | null }
-  | { phase: 'leaving' }
-  | { phase: 'finished' }
+  | { phase: 'asking'; clientName: OAuthClientName; submitting: boolean; error: string | null }
+  | { phase: 'leaving'; clientName: OAuthClientName }
+  | { phase: 'finished'; clientName: OAuthClientName }
   | { phase: 'failed'; message: string };
 
 function toMessage(error: unknown): string {
@@ -61,12 +65,12 @@ function DashboardLink() {
   );
 }
 
-function ConsentFinished() {
+function ConsentFinished({ clientName }: { clientName: OAuthClientName }) {
   return (
     <ConsentCard>
       <div className="text-center space-y-4">
         <h1 className="text-lg font-bold text-slate-900">連携の手続きは終わりました</h1>
-        <p className="text-sm text-slate-600">続きは ChatGPT で操作してください。</p>
+        <p className="text-sm text-slate-600">続きは {clientName} で操作してください。</p>
         <DashboardLink />
       </div>
     </ConsentCard>
@@ -112,7 +116,7 @@ function ActionList({ title, actions, icon }: ActionListProps) {
   );
 }
 
-/** ChatGPT からの連携を許可・拒否する画面（docs/requirements-chatgpt-connect.md）。 */
+/** ChatGPT・Claude からの連携を許可・拒否する画面（docs/requirements-chatgpt-connect.md）。 */
 export function OAuthConsentPage() {
   const { user, authLoading, authRepository } = useApp();
   const [searchParams] = useSearchParams();
@@ -125,12 +129,13 @@ export function OAuthConsentPage() {
   // 取得が1回で済むように、進行中の取得を使い回す。
   const requestRef = useRef<{ key: string; promise: Promise<OAuthAuthorization> } | null>(null);
 
-  const returnToChatGpt = useCallback((url: string) => {
-    if (!isChatGptRedirectUrl(url)) {
-      setState({ phase: 'failed', message: NOT_CHATGPT_MESSAGE });
+  const returnToClient = useCallback((url: string, expectedClient?: OAuthClientName) => {
+    const clientName = identifyOAuthClient(url);
+    if (!clientName || (expectedClient && clientName !== expectedClient)) {
+      setState({ phase: 'failed', message: NOT_ALLOWED_CLIENT_MESSAGE });
       return;
     }
-    setState({ phase: 'leaving' });
+    setState({ phase: 'leaving', clientName });
     redirectToExternal(url);
   }, []);
 
@@ -152,11 +157,14 @@ export function OAuthConsentPage() {
       (authorization) => {
         if (!active) return;
         if (authorization.status === 'approved') {
-          returnToChatGpt(authorization.redirectUrl);
-        } else if (isChatGptRedirectUrl(authorization.redirectUri)) {
-          setState({ phase: 'asking', submitting: false, error: null });
+          returnToClient(authorization.redirectUrl);
         } else {
-          setState({ phase: 'failed', message: NOT_CHATGPT_MESSAGE });
+          const clientName = identifyOAuthClient(authorization.redirectUri);
+          if (clientName) {
+            setState({ phase: 'asking', clientName, submitting: false, error: null });
+          } else {
+            setState({ phase: 'failed', message: NOT_ALLOWED_CLIENT_MESSAGE });
+          }
         }
       },
       (error) => {
@@ -166,29 +174,32 @@ export function OAuthConsentPage() {
     return () => {
       active = false;
     };
-  }, [authRepository, authorizationId, returnToChatGpt, userId, validId]);
+  }, [authRepository, authorizationId, returnToClient, userId, validId]);
 
   // ブラウザの「戻る」で移動前の画面が復元されると、「戻っています」のまま止まってしまう。
   useEffect(() => {
     const handlePageShow = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
-      setState((prev) => (prev.phase === 'leaving' ? { phase: 'finished' } : prev));
+      setState((prev) =>
+        prev.phase === 'leaving' ? { phase: 'finished', clientName: prev.clientName } : prev,
+      );
     };
     window.addEventListener('pageshow', handlePageShow);
     return () => window.removeEventListener('pageshow', handlePageShow);
   }, []);
 
   const decide = async (decision: OAuthDecision) => {
-    if (!authRepository.decideOAuthAuthorization) return;
+    if (!authRepository.decideOAuthAuthorization || state.phase !== 'asking') return;
+    const { clientName } = state;
     const request = requestRef.current;
-    setState({ phase: 'asking', submitting: true, error: null });
+    setState({ phase: 'asking', clientName, submitting: true, error: null });
     try {
       const url = await authRepository.decideOAuthAuthorization(authorizationId, decision);
-      if (requestRef.current === request) returnToChatGpt(url);
+      if (requestRef.current === request) returnToClient(url, clientName);
     } catch (error) {
       // 送信中に別のユーザーに切り替わったときは、新しい要求の表示を上書きしない。
       if (requestRef.current === request) {
-        setState({ phase: 'asking', submitting: false, error: toMessage(error) });
+        setState({ phase: 'asking', clientName, submitting: false, error: toMessage(error) });
       }
     }
   };
@@ -201,8 +212,10 @@ export function OAuthConsentPage() {
   }
   if (state.phase === 'failed') return <ConsentFailure message={state.message} />;
   if (state.phase === 'loading') return <ConsentProgress message="連携の内容を確認しています..." />;
-  if (state.phase === 'finished') return <ConsentFinished />;
-  if (state.phase === 'leaving') return <ConsentProgress message="ChatGPT に戻っています..." />;
+  if (state.phase === 'finished') return <ConsentFinished clientName={state.clientName} />;
+  if (state.phase === 'leaving') {
+    return <ConsentProgress message={`${state.clientName} に戻っています...`} />;
+  }
 
   return (
     <ConsentCard>
@@ -211,7 +224,7 @@ export function OAuthConsentPage() {
           <Link2 className="w-6 h-6" />
         </div>
         <h1 className="text-lg font-bold text-slate-900 text-balance">
-          ChatGPT との連携を許可しますか？
+          {state.clientName} との連携を許可しますか？
         </h1>
         <p className="mt-2 text-sm text-slate-500">連携するアカウント</p>
         <p className="text-sm font-medium text-slate-900 break-all">{user.email}</p>
@@ -231,7 +244,7 @@ export function OAuthConsentPage() {
       </div>
 
       <p className="mt-4 text-sm text-slate-600">
-        自分で ChatGPT から連携を始めた場合だけ許可してください。
+        自分で {state.clientName} から連携を始めた場合だけ許可してください。
       </p>
 
       {state.error && (

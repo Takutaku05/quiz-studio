@@ -12,8 +12,14 @@ import { OAuthConsentPage } from './OAuthConsentPage';
 vi.mock('../lib/externalRedirect', () => ({ redirectToExternal: vi.fn() }));
 
 const USER = { id: 'u1', email: 'learner@example.com', createdAt: '2026-01-01T00:00:00Z' };
-const CALLBACK = 'https://chatgpt.com/connector/oauth/abc';
-const PENDING: OAuthAuthorization = { status: 'pending', redirectUri: CALLBACK };
+const CHATGPT_CALLBACK = 'https://chatgpt.com/connector/oauth/abc';
+const CLAUDE_CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+const PENDING: OAuthAuthorization = { status: 'pending', redirectUri: CHATGPT_CALLBACK };
+
+const CLIENTS = [
+  ['ChatGPT', CHATGPT_CALLBACK],
+  ['Claude', CLAUDE_CALLBACK],
+] as const;
 
 class OAuthAuthRepository extends EmittingAuthRepository {
   getOAuthAuthorization = vi.fn<(id: string) => Promise<OAuthAuthorization>>();
@@ -54,35 +60,54 @@ describe('OAuthConsentPage', () => {
     vi.mocked(redirectToExternal).mockReset();
   });
 
-  it('shows the account and what ChatGPT can and cannot do', async () => {
-    renderConsent(authRepository);
+  it.each(CLIENTS)(
+    'shows the account and what %s can and cannot do',
+    async (clientName, callback) => {
+      authRepository.getOAuthAuthorization.mockResolvedValue({
+        status: 'pending',
+        redirectUri: callback,
+      });
+      renderConsent(authRepository);
 
-    expect(
-      await screen.findByRole('heading', { name: 'ChatGPT との連携を許可しますか？' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('learner@example.com')).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: '許可すること' })).toHaveTextContent('問題集を追加する');
-    expect(screen.getByRole('list', { name: 'できないこと' })).toHaveTextContent('削除');
-    expect(redirectToExternal).not.toHaveBeenCalled();
-  });
+      expect(
+        await screen.findByRole('heading', { name: `${clientName} との連携を許可しますか？` }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(`自分で ${clientName} から連携を始めた場合だけ許可してください。`),
+      ).toBeInTheDocument();
+      expect(screen.getByText('learner@example.com')).toBeInTheDocument();
+      expect(screen.getByRole('list', { name: '許可すること' })).toHaveTextContent('問題集を追加する');
+      expect(screen.getByRole('list', { name: 'できないこと' })).toHaveTextContent('削除');
+      expect(redirectToExternal).not.toHaveBeenCalled();
+    },
+  );
 
-  it.each<[string, OAuthDecision, string]>([
-    ['許可する', 'approve', `${CALLBACK}?code=xyz`],
-    ['許可しない', 'deny', `${CALLBACK}?error=access_denied`],
-  ])('returns to ChatGPT after "%s"', async (label, decision, redirectUrl) => {
-    authRepository.decideOAuthAuthorization.mockResolvedValue(redirectUrl);
-    renderConsent(authRepository);
+  it.each<[string, string, string, OAuthDecision, string]>([
+    ['ChatGPT', CHATGPT_CALLBACK, '許可する', 'approve', `${CHATGPT_CALLBACK}?code=xyz`],
+    ['ChatGPT', CHATGPT_CALLBACK, '許可しない', 'deny', `${CHATGPT_CALLBACK}?error=access_denied`],
+    ['Claude', CLAUDE_CALLBACK, '許可する', 'approve', `${CLAUDE_CALLBACK}?code=xyz`],
+    ['Claude', CLAUDE_CALLBACK, '許可しない', 'deny', `${CLAUDE_CALLBACK}?error=access_denied`],
+  ])(
+    'returns to %s after "%s"',
+    async (clientName, callback, label, decision, redirectUrl) => {
+      authRepository.getOAuthAuthorization.mockResolvedValue({
+        status: 'pending',
+        redirectUri: callback,
+      });
+      authRepository.decideOAuthAuthorization.mockResolvedValue(redirectUrl);
+      renderConsent(authRepository);
 
-    await userEvent.click(await screen.findByRole('button', { name: label }));
+      await userEvent.click(await screen.findByRole('button', { name: label }));
 
-    await waitFor(() => expect(redirectToExternal).toHaveBeenCalledWith(redirectUrl));
-    expect(authRepository.decideOAuthAuthorization).toHaveBeenCalledExactlyOnceWith(
-      'auth-1',
-      decision,
-    );
-    expect(screen.getByText('ChatGPT に戻っています...')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  });
+      await waitFor(() => expect(redirectToExternal).toHaveBeenCalledWith(redirectUrl));
+      expect(authRepository.decideOAuthAuthorization).toHaveBeenCalledExactlyOnceWith(
+        'auth-1',
+        decision,
+      );
+      expect(screen.getByText(`${clientName} に戻っています...`)).toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    },
+  );
 
   it('disables both buttons while the decision is being sent', async () => {
     authRepository.decideOAuthAuthorization.mockReturnValue(new Promise(() => {}));
@@ -123,41 +148,54 @@ describe('OAuthConsentPage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('期限が切れています');
   });
 
-  it('does not get stuck when the user comes back from ChatGPT with the back button', async () => {
-    authRepository.decideOAuthAuthorization.mockResolvedValue(`${CALLBACK}?code=xyz`);
-    renderConsent(authRepository);
-    await userEvent.click(await screen.findByRole('button', { name: '許可する' }));
-    await screen.findByText('ChatGPT に戻っています...');
+  it.each(CLIENTS)(
+    'does not get stuck when the user comes back from %s with the back button',
+    async (clientName, callback) => {
+      authRepository.getOAuthAuthorization.mockResolvedValue({
+        status: 'pending',
+        redirectUri: callback,
+      });
+      authRepository.decideOAuthAuthorization.mockResolvedValue(`${callback}?code=xyz`);
+      renderConsent(authRepository);
+      await userEvent.click(await screen.findByRole('button', { name: '許可する' }));
+      await screen.findByText(`${clientName} に戻っています...`);
 
-    const pageShow = new Event('pageshow');
-    Object.defineProperty(pageShow, 'persisted', { value: true });
-    act(() => {
-      window.dispatchEvent(pageShow);
-    });
+      const pageShow = new Event('pageshow');
+      Object.defineProperty(pageShow, 'persisted', { value: true });
+      act(() => {
+        window.dispatchEvent(pageShow);
+      });
 
-    expect(screen.getByText('連携の手続きは終わりました')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'ダッシュボードへ戻る' })).toBeInTheDocument();
-  });
+      expect(screen.getByText('連携の手続きは終わりました')).toBeInTheDocument();
+      expect(screen.getByText(`続きは ${clientName} で操作してください。`)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'ダッシュボードへ戻る' })).toBeInTheDocument();
+    },
+  );
 
-  it('returns to ChatGPT without asking when it was already approved', async () => {
-    authRepository.getOAuthAuthorization.mockResolvedValue({
-      status: 'approved',
-      redirectUrl: `${CALLBACK}?code=xyz`,
-    });
-    renderConsent(authRepository);
+  it.each(CLIENTS)(
+    'returns to %s without asking when it was already approved',
+    async (clientName, callback) => {
+      authRepository.getOAuthAuthorization.mockResolvedValue({
+        status: 'approved',
+        redirectUrl: `${callback}?code=xyz`,
+      });
+      renderConsent(authRepository);
 
-    await waitFor(() => expect(redirectToExternal).toHaveBeenCalledWith(`${CALLBACK}?code=xyz`));
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  });
+      await waitFor(() => expect(redirectToExternal).toHaveBeenCalledWith(`${callback}?code=xyz`));
+      expect(screen.getByText(`${clientName} に戻っています...`)).toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    },
+  );
 
   it.each<[string, OAuthAuthorization]>([
     ['pending', { status: 'pending', redirectUri: 'https://evil.example/callback' }],
     ['already approved', { status: 'approved', redirectUrl: 'https://evil.example/callback?code=x' }],
-  ])('blocks a %s request that does not return to ChatGPT', async (_label, authorization) => {
+    ['localhost', { status: 'pending', redirectUri: 'http://localhost:3000/callback' }],
+  ])('blocks a %s request that does not return to an allowed client', async (_label, authorization) => {
     authRepository.getOAuthAuthorization.mockResolvedValue(authorization);
     renderConsent(authRepository);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('ChatGPT 以外');
+    expect(await screen.findByRole('alert')).toHaveTextContent('ChatGPT・Claude 以外');
     expect(screen.queryByRole('button', { name: '許可する' })).not.toBeInTheDocument();
     expect(redirectToExternal).not.toHaveBeenCalled();
   });
@@ -168,7 +206,17 @@ describe('OAuthConsentPage', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: '許可する' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('ChatGPT 以外');
+    expect(await screen.findByRole('alert')).toHaveTextContent('ChatGPT・Claude 以外');
+    expect(redirectToExternal).not.toHaveBeenCalled();
+  });
+
+  it('does not follow a redirect URL belonging to a different client after approval', async () => {
+    authRepository.decideOAuthAuthorization.mockResolvedValue(`${CLAUDE_CALLBACK}?code=x`);
+    renderConsent(authRepository);
+
+    await userEvent.click(await screen.findByRole('button', { name: '許可する' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('ChatGPT・Claude 以外');
     expect(redirectToExternal).not.toHaveBeenCalled();
   });
 
