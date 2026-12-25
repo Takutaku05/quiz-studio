@@ -178,7 +178,8 @@ export function AppProvider({
       if (!signedIn) return null;
       setAuthError(null);
       // 中断より先に認証サーバーへ送信されていると、中断後に成功することがある。
-      // その間に別の方法でログインしていても上書きしないよう、認証状態の通知に任せる。
+      // そのときのセッションは SDK が保存し、認証状態の変化として通知する。ここで結果も反映すると、
+      // 後から保存された別のログインのセッションと画面のユーザーがずれうるため、通知だけに従う。
       if (signal.aborted) return null;
       setStableUser(signedIn);
       return signedIn;

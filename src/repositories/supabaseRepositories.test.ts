@@ -632,10 +632,13 @@ describe('SupabaseAuthRepository passkey methods', () => {
       expect(signInWithPasskey).not.toHaveBeenCalled();
     });
 
-    it('waits again with a new challenge when the challenge has expired', async () => {
+    it.each([
+      ['has expired', 'webauthn_challenge_expired'],
+      ['was deleted after expiring', 'webauthn_challenge_not_found'],
+    ])('waits again with a new challenge when the challenge %s', async (_name, code) => {
       const { repo, signInWithPasskey, controller } = setup(async () => true);
       signInWithPasskey
-        .mockResolvedValueOnce(failed({ code: 'webauthn_challenge_expired' }))
+        .mockResolvedValueOnce(failed({ code }))
         .mockResolvedValueOnce(signedIn);
 
       await expect(repo.waitForPasskeyAutofill(controller.signal)).resolves.toMatchObject({

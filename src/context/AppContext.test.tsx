@@ -213,7 +213,8 @@ describe('AppProvider: auth actions', () => {
     expect(result.current.user).toBeNull();
   });
 
-  it('does not replace a newer sign-in with a passkey that succeeds after the abort', async () => {
+  it('leaves the user to the auth events when a passkey succeeds after the abort', async () => {
+    // このリポジトリは認証状態を通知しないので、待機の結果を使わなければ BOB のまま変わらない
     const passkeyUser = deferred<User | null>();
     const { result } = await renderLoadedApp(
       silentAuthRepository({
