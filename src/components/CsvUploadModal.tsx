@@ -1,51 +1,13 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type DragEvent,
-  type FormEvent,
-} from 'react';
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  ClipboardPaste,
-  Copy,
-  Download,
-  FileSpreadsheet,
-  FileText,
-  Sparkles,
-  Upload,
-  X,
-} from 'lucide-react';
-import { CHATGPT_PROJECT_PROMPT } from '../domain/chatgptPrompt';
-import { REQUIRED_CSV_HEADERS, type CsvValidationError } from '../domain/csvParser';
-import {
-  buildCsvTemplateContent,
-  CSV_COLUMN_GUIDES,
-  CSV_TEMPLATE_SAMPLE_ROWS,
-  downloadCsvTemplate,
-} from '../domain/csvTemplate';
-import {
-  parseQuizUploadFile,
-  type ParsedSheetResult,
-  type QuizUploadSourceType,
-  XLSX_MIME_TYPE,
-} from '../domain/xlsxParser';
-import { downloadXlsxTemplate } from '../domain/xlsxTemplate';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { X } from 'lucide-react';
 import type { ParsedQuestion } from '../domain/types';
-import { copyTextToClipboard } from '../lib/clipboard';
+import { useQuizFileState } from '../lib/useQuizFileState';
 import { useQuizPasteState } from '../lib/useQuizPasteState';
-import { useTransientFlag } from '../lib/useTransientFlag';
-import {
-  PROMPT_MANUAL_COPY_FALLBACK_NOTICE,
-  PromptPreviewBox,
-  QuizImportFeedback,
-  QuizTextPastePanel,
-} from './QuizImportShared';
-
-type ImportTab = 'paste' | 'file';
+import { useTemplateGuide } from '../lib/useTemplateGuide';
+import { ImportMethodTabs, type ImportTab } from './ImportMethodTabs';
+import { QuizFileUploadPanel } from './QuizFileUploadPanel';
+import { QuizImportFeedback, QuizTextPastePanel } from './QuizImportShared';
+import { QuizTemplateGuide } from './QuizTemplateGuide';
 
 interface CsvUploadModalProps {
   isOpen: boolean;
@@ -72,212 +34,6 @@ function getDefaultImportTab(): ImportTab {
   return isMobileViewport() ? 'paste' : 'file';
 }
 
-function stripQuizFileExtension(filename: string): string {
-  return filename.replace(/\.(csv|xlsx|xls|json)$/i, '');
-}
-
-interface TemplateGuideSectionProps {
-  copiedPrompt: boolean;
-  copiedTemplate: boolean;
-  downloadingXlsx: boolean;
-  promptPreviewOpen: boolean;
-  promptFallbackNotice: string | null;
-  isGuideExpanded: boolean;
-  onCopyPrompt: () => void;
-  onTogglePromptPreview: () => void;
-  onToggleGuide: () => void;
-  onDownloadXlsxTemplate: () => void;
-  onCopyTemplate: () => void;
-}
-
-function TemplateGuideSection({
-  copiedPrompt,
-  copiedTemplate,
-  downloadingXlsx,
-  promptPreviewOpen,
-  promptFallbackNotice,
-  isGuideExpanded,
-  onCopyPrompt,
-  onTogglePromptPreview,
-  onToggleGuide,
-  onDownloadXlsxTemplate,
-  onCopyTemplate,
-}: TemplateGuideSectionProps) {
-  return (
-    <section
-      aria-label="鋳型（テンプレート）と書き方"
-      className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 sm:p-4 space-y-3"
-    >
-      <div className="flex flex-col gap-2.5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-slate-800">鋳型（テンプレート）と書き方</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              ChatGPT プロジェクトの指示欄にプロンプトを貼ると、ファイル不要でそのまま問題を取り込めます
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onCopyPrompt}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white transition-colors cursor-pointer"
-            >
-              {copiedPrompt ? (
-                <>
-                  <Check className="w-3.5 h-3.5" />
-                  <span>コピーしました</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>ChatGPT用プロンプトをコピー</span>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onTogglePromptPreview}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>{promptPreviewOpen ? 'プロンプトを隠す' : 'プロンプトを確認'}</span>
-            </button>
-          </div>
-        </div>
-
-        <div>
-          <button
-            type="button"
-            aria-expanded={isGuideExpanded}
-            onClick={onToggleGuide}
-            className="inline-flex items-center gap-1 text-xs font-medium text-indigo-700 hover:text-indigo-800 cursor-pointer"
-          >
-            {isGuideExpanded ? (
-              <>
-                <ChevronUp className="w-3.5 h-3.5" />
-                <span>テンプレートダウンロード・書き方ガイドを閉じる</span>
-              </>
-            ) : (
-              <>
-                <ChevronDown className="w-3.5 h-3.5" />
-                <span>テンプレートダウンロード・書き方ガイドを見る</span>
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {promptPreviewOpen && (
-        <PromptPreviewBox
-          textareaId="chatgpt-prompt-preview"
-          fallbackNotice={promptFallbackNotice}
-        />
-      )}
-
-      {isGuideExpanded && (
-        <div className="space-y-3 pt-1 border-t border-slate-200/80">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={downloadingXlsx}
-              onClick={onDownloadXlsxTemplate}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-indigo-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-60 cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>
-                {downloadingXlsx ? 'Excel作成中...' : 'テンプレートExcel（.xlsx）をダウンロード'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={downloadCsvTemplate}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>テンプレートCSVをダウンロード</span>
-            </button>
-            <button
-              type="button"
-              onClick={onCopyTemplate}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
-            >
-              {copiedTemplate ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  <span className="text-emerald-700">コピーしました</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>サンプルCSVをコピー</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-            {CSV_COLUMN_GUIDES.map((col) => (
-              <div
-                key={col.name}
-                className="flex items-start gap-2 rounded-lg bg-white border border-slate-200/80 px-2.5 py-1.5"
-              >
-                <code className="font-mono font-semibold text-indigo-700 shrink-0">
-                  {col.name}
-                </code>
-                <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
-                    col.required ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  {col.required ? '必須' : '任意'}
-                </span>
-                <span className="text-slate-600 leading-snug">{col.description}</span>
-              </div>
-            ))}
-          </div>
-
-          <div>
-            <p className="text-xs font-medium text-slate-600 mb-1.5">
-              記入例（1行目はヘッダー固定）
-            </p>
-            <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-              <table className="min-w-full text-[11px] text-left border-collapse">
-                <thead className="bg-slate-100 text-slate-700 font-mono">
-                  <tr>
-                    {REQUIRED_CSV_HEADERS.map((header) => (
-                      <th
-                        key={header}
-                        className="px-2 py-1.5 border-b border-slate-200 whitespace-nowrap"
-                      >
-                        {header}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {CSV_TEMPLATE_SAMPLE_ROWS.slice(0, 2).map((row, idx) => (
-                    <tr key={idx}>
-                      {REQUIRED_CSV_HEADERS.map((col) => (
-                        <td
-                          key={col}
-                          className="px-2 py-1.5 whitespace-nowrap max-w-[160px] truncate"
-                          title={row[col]}
-                        >
-                          {row[col] || <span className="text-slate-300">（空欄）</span>}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
-
 export function CsvUploadModal({ isOpen, onClose, onSave }: CsvUploadModalProps) {
   const [activeTab, setActiveTab] = useState<ImportTab>(() => getDefaultImportTab());
   const [isGuideExpanded, setIsGuideExpanded] = useState<boolean>(() => !isMobileViewport());
@@ -286,25 +42,8 @@ export function CsvUploadModal({ isOpen, onClose, onSave }: CsvUploadModalProps)
   const titleRef = useRef(title);
   titleRef.current = title;
 
-  // File upload tab state
-  const [fileName, setFileName] = useState<string | null>(null);
-  const [fileSourceType, setFileSourceType] = useState<QuizUploadSourceType | null>(null);
-  const [fileQuestions, setFileQuestions] = useState<ParsedQuestion[]>([]);
-  const [fileErrors, setFileErrors] = useState<CsvValidationError[]>([]);
-  const [sheets, setSheets] = useState<ParsedSheetResult[]>([]);
-  const [selectedSheetName, setSelectedSheetName] = useState<string | null>(null);
-  const [parsing, setParsing] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-  const parseRequestIdRef = useRef(0);
-
-  // Shared save / helper state
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [copiedTemplate, triggerCopiedTemplate, clearCopiedTemplate] = useTransientFlag(2000);
-  const [copiedPrompt, triggerCopiedPrompt, clearCopiedPrompt] = useTransientFlag(2000);
-  const [promptPreviewOpen, setPromptPreviewOpen] = useState(false);
-  const [promptFallbackNotice, setPromptFallbackNotice] = useState<string | null>(null);
-  const [downloadingXlsx, setDownloadingXlsx] = useState(false);
 
   const {
     pastedText,
@@ -324,29 +63,30 @@ export function CsvUploadModal({ isOpen, onClose, onSave }: CsvUploadModalProps)
     },
   });
 
+  const fileState = useQuizFileState({
+    onBeforeParse: () => setSaveError(null),
+    onSuggestTitle: (suggestedTitle) => {
+      if (!titleManuallyEditedRef.current) {
+        setTitle(suggestedTitle);
+      }
+    },
+  });
+  const { resetFileState } = fileState;
+
+  const guide = useTemplateGuide({ onDownloadError: setSaveError });
+  const { resetTemplateGuide } = guide;
+
   const resetState = useCallback(() => {
-    parseRequestIdRef.current += 1;
     titleManuallyEditedRef.current = false;
     setActiveTab(getDefaultImportTab());
     setIsGuideExpanded(!isMobileViewport());
     setTitle('');
-    setFileName(null);
-    setFileSourceType(null);
-    setFileQuestions([]);
-    setFileErrors([]);
-    setSheets([]);
-    setSelectedSheetName(null);
-    setParsing(false);
-    setIsDragging(false);
+    resetFileState();
     resetPasteState();
     setSaveError(null);
     setSaving(false);
-    clearCopiedTemplate();
-    clearCopiedPrompt();
-    setPromptPreviewOpen(false);
-    setPromptFallbackNotice(null);
-    setDownloadingXlsx(false);
-  }, [clearCopiedPrompt, clearCopiedTemplate, resetPasteState]);
+    resetTemplateGuide();
+  }, [resetFileState, resetPasteState, resetTemplateGuide]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -369,125 +109,10 @@ export function CsvUploadModal({ isOpen, onClose, onSave }: CsvUploadModalProps)
     titleManuallyEditedRef.current = nextTitle.trim().length > 0;
   };
 
-  const handleCopyTemplate = async () => {
-    const ok = await copyTextToClipboard(buildCsvTemplateContent());
-    if (ok) {
-      triggerCopiedTemplate();
-    }
-  };
-
-  const handleCopyPrompt = async () => {
-    const ok = await copyTextToClipboard(CHATGPT_PROJECT_PROMPT);
-    if (ok) {
-      setPromptFallbackNotice(null);
-      triggerCopiedPrompt();
-      return;
-    }
-    setPromptPreviewOpen(true);
-    setPromptFallbackNotice(PROMPT_MANUAL_COPY_FALLBACK_NOTICE);
-  };
-
-  const handleDownloadXlsxTemplate = async () => {
-    if (downloadingXlsx) return;
-    setDownloadingXlsx(true);
-    try {
-      await downloadXlsxTemplate();
-    } catch {
-      setSaveError('テンプレートExcelの生成に失敗しました。');
-    } finally {
-      setDownloadingXlsx(false);
-    }
-  };
-
-  const handleSheetChange = (sheetName: string) => {
-    const matched = sheets.find((sheet) => sheet.name === sheetName);
-    if (!matched) return;
-    setSelectedSheetName(matched.name);
-    if (matched.result.ok) {
-      setFileQuestions(matched.result.questions);
-      setFileErrors([]);
-    } else {
-      setFileQuestions([]);
-      setFileErrors(matched.result.errors);
-    }
-  };
-
-  const processFile = async (file: File) => {
-    const requestId = ++parseRequestIdRef.current;
-    const lowerName = file.name.trim().toLowerCase();
-    const isJsonFile =
-      lowerName.endsWith('.json') ||
-      file.type === 'application/json' ||
-      file.type === 'text/json';
-    const filenameTitle = stripQuizFileExtension(file.name);
-
-    setFileName(file.name);
-    setFileSourceType(isJsonFile ? 'json' : null);
-    setSaveError(null);
-    setParsing(true);
-    setFileQuestions([]);
-    setFileErrors([]);
-    setSheets([]);
-    setSelectedSheetName(null);
-
-    if (!isJsonFile && !titleManuallyEditedRef.current) {
-      setTitle(filenameTitle);
-    }
-
-    try {
-      const result = await parseQuizUploadFile(file);
-      if (requestId !== parseRequestIdRef.current) {
-        return;
-      }
-
-      setParsing(false);
-      setFileSourceType(result.sourceType);
-      setSheets(result.sheets);
-      setSelectedSheetName(result.selectedSheetName);
-
-      if (result.sourceType === 'json' && !titleManuallyEditedRef.current) {
-        setTitle(result.suggestedTitle || filenameTitle);
-      }
-
-      if (result.ok) {
-        setFileQuestions(result.questions);
-        setFileErrors([]);
-      } else {
-        setFileQuestions([]);
-        setFileErrors(result.errors);
-      }
-    } catch (err) {
-      if (requestId !== parseRequestIdRef.current) {
-        return;
-      }
-      setParsing(false);
-      setFileQuestions([]);
-      if (isJsonFile && !titleManuallyEditedRef.current) {
-        setTitle(filenameTitle);
-      }
-      setFileErrors([
-        {
-          row: 1,
-          message:
-            err instanceof Error ? err.message : 'ファイルの読み込みに失敗しました。',
-        },
-      ]);
-    }
-  };
-
-  const handleDrop = async (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      await processFile(file);
-    }
-  };
-
-  const activeParsing = activeTab === 'file' ? parsing : false;
-  const activeQuestions = activeTab === 'paste' ? pasteQuestions : fileQuestions;
-  const activeErrors = activeTab === 'paste' ? pasteErrors : fileErrors;
-  const activeSourceFormat = activeTab === 'paste' ? pasteFormat : fileSourceType;
+  const activeParsing = activeTab === 'file' ? fileState.parsing : false;
+  const activeQuestions = activeTab === 'paste' ? pasteQuestions : fileState.fileQuestions;
+  const activeErrors = activeTab === 'paste' ? pasteErrors : fileState.fileErrors;
+  const activeSourceFormat = activeTab === 'paste' ? pasteFormat : fileState.fileSourceType;
   const rowLabelUnit = activeSourceFormat === 'json' ? '問目' : '行目';
 
   const canSave =
@@ -552,40 +177,7 @@ export function CsvUploadModal({ isOpen, onClose, onSave }: CsvUploadModalProps)
             />
           </div>
 
-          <div
-            role="tablist"
-            aria-label="問題データの入力方法"
-            className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'paste'}
-              onClick={() => setActiveTab('paste')}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                activeTab === 'paste'
-                  ? 'bg-white text-indigo-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <ClipboardPaste className="w-4 h-4 shrink-0" />
-              <span>テキストを貼り付け</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'file'}
-              onClick={() => setActiveTab('file')}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                activeTab === 'file'
-                  ? 'bg-white text-indigo-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Upload className="w-4 h-4 shrink-0" />
-              <span>ファイルをアップロード</span>
-            </button>
-          </div>
+          <ImportMethodTabs activeTab={activeTab} onChange={setActiveTab} />
 
           {activeTab === 'paste' ? (
             <div role="tabpanel" aria-label="テキストを貼り付け">
@@ -600,76 +192,7 @@ export function CsvUploadModal({ isOpen, onClose, onSave }: CsvUploadModalProps)
               />
             </div>
           ) : (
-            <div role="tabpanel" aria-label="ファイルをアップロード" className="space-y-3">
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={handleDrop}
-                className={`rounded-xl border-2 border-dashed p-5 sm:p-6 text-center transition-colors ${
-                  isDragging
-                    ? 'border-indigo-500 bg-indigo-50'
-                    : 'border-slate-300 bg-slate-50 hover:border-indigo-400'
-                }`}
-              >
-                <Upload className="w-8 h-8 text-indigo-500 mx-auto mb-2" />
-                <p className="text-sm font-medium text-slate-700">
-                  CSV、Excel（.xlsx）、JSON（.json）ファイルをドラッグ＆ドロップ
-                </p>
-                <p className="text-xs text-slate-500 mt-1 mb-3">
-                  必須項目: {REQUIRED_CSV_HEADERS.join(', ')}
-                </p>
-                <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-100 cursor-pointer">
-                  <FileSpreadsheet className="w-4 h-4 text-indigo-600" />
-                  <span>ファイルを選択（.csv / .xlsx / .json）</span>
-                  <input
-                    type="file"
-                    accept={`.csv,text/csv,.xlsx,${XLSX_MIME_TYPE},.json,application/json`}
-                    aria-label="ファイルを選択"
-                    className="sr-only"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      if (file) {
-                        await processFile(file);
-                      }
-                    }}
-                  />
-                </label>
-                {fileName && (
-                  <p className="mt-2 text-xs text-slate-600">選択中: {fileName}</p>
-                )}
-              </div>
-
-              {sheets.length > 1 && (
-                <div>
-                  <label
-                    htmlFor="xlsx-sheet-select"
-                    className="block text-sm font-medium text-slate-700 mb-1"
-                  >
-                    読み込むシート
-                  </label>
-                  <select
-                    id="xlsx-sheet-select"
-                    value={selectedSheetName ?? ''}
-                    onChange={(e) => handleSheetChange(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    {sheets.map((sheet) => (
-                      <option key={sheet.name} value={sheet.name}>
-                        {sheet.name}（
-                        {sheet.result.ok
-                          ? `${sheet.result.questions.length}問`
-                          : '形式未一致'}
-                        ）
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
+            <QuizFileUploadPanel fileState={fileState} />
           )}
 
           <QuizImportFeedback
@@ -679,24 +202,10 @@ export function CsvUploadModal({ isOpen, onClose, onSave }: CsvUploadModalProps)
             rowLabelUnit={rowLabelUnit}
           />
 
-          <TemplateGuideSection
-            copiedPrompt={copiedPrompt}
-            copiedTemplate={copiedTemplate}
-            downloadingXlsx={downloadingXlsx}
-            promptPreviewOpen={promptPreviewOpen}
-            promptFallbackNotice={promptFallbackNotice}
-            isGuideExpanded={isGuideExpanded}
-            onCopyPrompt={() => {
-              void handleCopyPrompt();
-            }}
-            onTogglePromptPreview={() => setPromptPreviewOpen((prev) => !prev)}
-            onToggleGuide={() => setIsGuideExpanded((prev) => !prev)}
-            onDownloadXlsxTemplate={() => {
-              void handleDownloadXlsxTemplate();
-            }}
-            onCopyTemplate={() => {
-              void handleCopyTemplate();
-            }}
+          <QuizTemplateGuide
+            guide={guide}
+            isExpanded={isGuideExpanded}
+            onToggleExpanded={() => setIsGuideExpanded((prev) => !prev)}
           />
 
           {saveError && (
