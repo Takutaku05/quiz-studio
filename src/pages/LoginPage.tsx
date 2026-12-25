@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { BookOpenCheck, KeyRound, Share2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -37,10 +37,12 @@ function GoogleIcon() {
 
 export function LoginPage() {
   const {
+    user,
     signIn,
     signUp,
     signInWithGoogle,
     signInWithPasskey,
+    waitForPasskeyAutofill,
     quizRepository,
     authError,
     clearAuthError,
@@ -56,6 +58,8 @@ export function LoginPage() {
   const [pendingMethod, setPendingMethod] = useState<'password' | 'google' | 'passkey' | null>(
     null,
   );
+  const [bfcacheRestoreCount, setBfcacheRestoreCount] = useState(0);
+  const autofillWaitRef = useRef<AbortController | null>(null);
   const [sharedSummary, setSharedSummary] = useState<SharedQuizSummary | null>(null);
   const [summaryLoaded, setSummaryLoaded] = useState(false);
 
@@ -105,6 +109,7 @@ export function LoginPage() {
     const handlePageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
         setPendingMethod(null);
+        setBfcacheRestoreCount((count) => count + 1);
       }
     };
     window.addEventListener('pageshow', handlePageShow);
@@ -114,6 +119,26 @@ export function LoginPage() {
   }, []);
 
   const submitting = pendingMethod !== null;
+
+  // メール欄の入力候補からパスキーが選ばれるのを裏で待つ（Conditional UI）。
+  // 利用者が始めた操作ではないので、pendingMethod を変えず、失敗も表示しない。
+  // 待機中のページが bfcache から復元されたときは、古い待機に頼らずやり直す。
+  const shouldWaitForAutofill = mode === 'signin' && !submitting && user === null;
+  useEffect(() => {
+    if (!shouldWaitForAutofill) return;
+
+    const controller = new AbortController();
+    autofillWaitRef.current = controller;
+    void waitForPasskeyAutofill(controller.signal).then((signedIn) => {
+      if (signedIn) navigate(redirectTarget, { replace: true });
+    });
+    return () => controller.abort();
+  }, [shouldWaitForAutofill, bfcacheRestoreCount, waitForPasskeyAutofill, navigate, redirectTarget]);
+
+  // WebAuthn の要求は同時に1つしか出せないため、ほかのログインを始める前に待機を止める。
+  // 失敗して画面に残ったときは、pendingMethod が戻ることで上の effect が待機を再開する。
+  const stopAutofillWait = () => autofillWaitRef.current?.abort();
+
   const displayError = error ?? authError;
 
   const handleCancelShare = () => {
@@ -128,6 +153,7 @@ export function LoginPage() {
     setError(null);
     setNotice(null);
     clearAuthError();
+    stopAutofillWait();
     setPendingMethod('password');
     try {
       if (mode === 'signin') {
@@ -156,6 +182,7 @@ export function LoginPage() {
     setError(null);
     setNotice(null);
     clearAuthError();
+    stopAutofillWait();
     setPendingMethod('google');
     try {
       if (shareRedirectPath) {
@@ -173,6 +200,7 @@ export function LoginPage() {
     setError(null);
     setNotice(null);
     clearAuthError();
+    stopAutofillWait();
     setPendingMethod('passkey');
     try {
       await signInWithPasskey();
@@ -241,7 +269,7 @@ export function LoginPage() {
               id="email"
               type="email"
               required
-              autoComplete="email"
+              autoComplete={mode === 'signin' ? 'email webauthn' : 'email'}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"

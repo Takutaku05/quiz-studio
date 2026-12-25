@@ -27,6 +27,11 @@ export interface AuthRepository {
   onAuthStateChange?(callback: (user: User | null) => void): () => void;
   isPasskeySupported?(): boolean;
   signInWithPasskey?(): Promise<User>;
+  /**
+   * メール欄の入力候補（Conditional UI）からパスキーが選ばれるのを待ち、ログインしたユーザーを返す。
+   * 裏で動く処理なので、非対応・中断・失敗では例外を投げずに null を返す。
+   */
+  waitForPasskeyAutofill?(signal: AbortSignal): Promise<User | null>;
   registerPasskey?(friendlyName?: string): Promise<PasskeyCredential>;
   listPasskeys?(): Promise<PasskeyCredential[]>;
   updatePasskeyName?(passkeyId: string, friendlyName: string): Promise<PasskeyCredential>;

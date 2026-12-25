@@ -122,7 +122,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 
 1. Supabase Dashboard の `Authentication -> Passkeys` を有効化します。
 2. WebAuthn Relying Party を設定します（例: Display Name `Quiz Studio` / Relying Party ID `<your-domain>` / Origins `https://<your-domain>`、ローカル時は `localhost`）。
-3. メールアドレスまたは Google で一度ログインし、ダッシュボード右上の「パスキー設定」からパスキーを登録すると、次回以降 `/login` の「パスキーでログイン」が利用できます。
+3. メールアドレスまたは Google で一度ログインし、ダッシュボード右上の「パスキー設定」からパスキーを登録すると、次回以降 `/login` の「パスキーでログイン」が利用できます。対応ブラウザでは、メール欄の入力候補からもパスキーを選べます。
 
 ---
 
@@ -149,9 +149,10 @@ npm run deploy
 ├── docs/                      # 機能仕様・AI-DLC Bolt 設計ドキュメント
 ├── src/
 │   ├── components/            # モーダル・共通 UI コンポーネント
+│   │   └── dashboard/         # DashboardPage の部品（ヘッダー・通知・作成ボタン・問題集カード）
 │   ├── context/               # AppContext (認証状態・Repository 注入)
 │   ├── domain/                # パーサー (CSV/XLSX/JSON)、出題エンジン、復習ロジック
-│   ├── lib/                   # Supabase クライアント、共有リダイレクト、ユーティリティ
+│   ├── lib/                   # Supabase クライアント、共有リダイレクト、フック、ユーティリティ
 │   ├── pages/                 # LoginPage / DashboardPage / QuizPlayPage / ShareImportPage
 │   ├── repositories/          # Supabase / localStorage リポジトリ実装とインターフェース
 │   └── test/                  # テストの共通ヘルパー（問題データ・リポジトリ・描画）
