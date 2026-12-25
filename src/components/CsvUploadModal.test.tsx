@@ -6,6 +6,7 @@ import { CHATGPT_PROJECT_PROMPT } from '../domain/chatgptPrompt';
 import * as csvTemplate from '../domain/csvTemplate';
 import { XLSX_MIME_TYPE } from '../domain/xlsxParser';
 import * as xlsxTemplate from '../domain/xlsxTemplate';
+import { buildQuestion } from '../test/fixtures';
 import { CsvUploadModal } from './CsvUploadModal';
 
 describe('Bolt 04: CsvUploadModal', () => {
@@ -491,5 +492,99 @@ describe('Bolt 14: CsvUploadModal text paste, .json upload, and ChatGPT prompt c
     expect(await screen.findByLabelText('ChatGPT用プロンプト本文')).toHaveValue(
       CHATGPT_PROJECT_PROMPT,
     );
+  });
+});
+
+describe('CsvUploadModal: drag and drop', () => {
+  const CSV_HEADER = 'question,choice1,choice2,choice3,choice4,answer,explanation';
+  const csvFile = (name: string, ...rows: string[]) =>
+    new File([[CSV_HEADER, ...rows].join('\n')], name, { type: 'text/csv' });
+  const dropZone = () => screen.getByText(/ファイルをドラッグ＆ドロップ/).parentElement!;
+  const drop = (...files: File[]) => fireEvent.drop(dropZone(), { dataTransfer: { files } });
+
+  it('highlights the drop area only while a file is over it', async () => {
+    render(<CsvUploadModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(dropZone()).not.toHaveClass('border-indigo-500');
+
+    fireEvent.dragOver(dropZone());
+    expect(dropZone()).toHaveClass('border-indigo-500');
+    fireEvent.dragLeave(dropZone());
+    expect(dropZone()).not.toHaveClass('border-indigo-500');
+
+    fireEvent.dragOver(dropZone());
+    drop(csvFile('地理.csv', 'Q1,A,B,,,1,'));
+    expect(dropZone()).not.toHaveClass('border-indigo-500');
+    await screen.findByText('1問の問題を読み込みました。');
+  });
+
+  it('loads the dropped file and saves its questions', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<CsvUploadModal isOpen={true} onClose={vi.fn()} onSave={onSave} />);
+
+    // The browser would open the file instead if the default were not prevented.
+    expect(drop(csvFile('地理.csv', 'Q1,A,B,,,1,'))).toBe(false);
+
+    expect(await screen.findByText('1問の問題を読み込みました。')).toBeInTheDocument();
+    expect(screen.getByText('選択中: 地理.csv')).toBeInTheDocument();
+    expect(screen.getByLabelText('問題集タイトル')).toHaveValue('地理');
+
+    await userEvent.setup().click(screen.getByRole('button', { name: '保存' }));
+    expect(onSave).toHaveBeenCalledWith('地理', [buildQuestion()]);
+  });
+
+  it('shows row errors for an invalid dropped file', async () => {
+    render(<CsvUploadModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    drop(csvFile('broken.csv', 'Q1,A,B,,,3,'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('2行目');
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled();
+  });
+
+  it('ignores a drop without a file, such as selected text', () => {
+    render(<CsvUploadModal isOpen={true} onClose={vi.fn()} onSave={vi.fn()} />);
+    drop();
+
+    expect(screen.queryByText('ファイルを読み込み中...')).not.toBeInTheDocument();
+    expect(screen.queryByText(/選択中:/)).not.toBeInTheDocument();
+  });
+});
+
+describe('CsvUploadModal: save failure', () => {
+  async function submitQuiz(onSave: Parameters<typeof CsvUploadModal>[0]['onSave']) {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<CsvUploadModal isOpen={true} onClose={onClose} onSave={onSave} />);
+    await user.click(screen.getByRole('tab', { name: 'テキストを貼り付け' }));
+    fireEvent.change(screen.getByLabelText(/問題データ（JSON \/ CSV テキスト）/), {
+      target: {
+        value: JSON.stringify({
+          title: '保存するクイズ',
+          questions: [{ question: 'Q1', choice1: 'A', choice2: 'B', answer: 1 }],
+        }),
+      },
+    });
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    return { user, onClose };
+  }
+
+  it('shows the reason, keeps the input, and lets the user try again', async () => {
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('通信に失敗しました'))
+      .mockResolvedValueOnce(undefined);
+    const { user, onClose } = await submitQuiz(onSave);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('通信に失敗しました');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('問題集タイトル')).toHaveValue('保存するクイズ');
+
+    await user.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenLastCalledWith('保存するクイズ', [buildQuestion()]);
+  });
+
+  it('shows a general message when the failure has no reason', async () => {
+    await submitQuiz(vi.fn().mockRejectedValue('unknown'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('保存に失敗しました。');
   });
 });

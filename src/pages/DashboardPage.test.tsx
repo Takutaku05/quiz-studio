@@ -493,3 +493,65 @@ describe('Bolt 15: DashboardPage AI 2-step quiz creation flow', () => {
     }
   });
 });
+
+describe('DashboardPage: sign out', () => {
+  it('ends the session and moves to the login screen', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    await signUpUser(repositories, 'leaver@example.com');
+    renderRoutes({ '/': <DashboardPage />, '/login': <div>Login Screen</div> }, { repositories });
+    expect(await screen.findByText('leaver@example.com')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'ログアウト' }));
+
+    expect(await screen.findByText('Login Screen')).toBeInTheDocument();
+    await expect(repositories.authRepository.getCurrentUser()).resolves.toBeNull();
+  });
+});
+
+describe('DashboardPage: failures', () => {
+  it('keeps the upload dialog open with the reason when a quiz cannot be saved', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories);
+    await seedQuiz(repositories, owner.id, { title: '既存の問題集' });
+    vi.spyOn(repositories.quizRepository, 'create').mockRejectedValue(
+      new Error('問題集の保存に失敗しました。'),
+    );
+    renderRoutes({ '/': <DashboardPage /> }, { repositories });
+    await screen.findByText('既存の問題集');
+
+    await user.click(screen.getByRole('button', { name: '新規問題集アップロード' }));
+    const csv = 'question,choice1,choice2,choice3,choice4,answer,explanation\nQ1,A,B,,,1,';
+    await user.upload(
+      screen.getByLabelText('ファイルを選択'),
+      new File([csv], '保存できない.csv', { type: 'text/csv' }),
+    );
+    await screen.findByText('1問の問題を読み込みました。');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    const dialog = screen.getByRole('dialog', { name: '新規問題集アップロード' });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      '問題集の保存に失敗しました。',
+    );
+    expect(screen.queryByRole('heading', { name: '保存できない' })).not.toBeInTheDocument();
+  });
+
+  it('shows the reason in the share dialog when a quiz cannot be shared', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories);
+    await seedQuiz(repositories, owner.id);
+    vi.spyOn(repositories.quizRepository, 'enableShare').mockRejectedValue(
+      new Error('共有リンクの作成に失敗しました。'),
+    );
+    renderRoutes({ '/': <DashboardPage /> }, { repositories });
+
+    await user.click(await screen.findByRole('button', { name: '共有' }));
+
+    const dialog = await screen.findByRole('dialog', { name: '問題集を共有' });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      '共有リンクの作成に失敗しました。',
+    );
+  });
+});
