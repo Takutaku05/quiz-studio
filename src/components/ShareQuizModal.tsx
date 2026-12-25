@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
   Copy,
@@ -14,6 +14,7 @@ import { toString as renderQrSvg } from 'qrcode';
 import { triggerFileDownload } from '../domain/csvTemplate';
 import type { QuizShare, QuizSummary } from '../domain/types';
 import { buildShareUrl } from '../lib/shareRedirect';
+import { useBackdropClose } from '../lib/useBackdropClose';
 import type { QuizRepository } from '../repositories/types';
 
 /** 共有モーダルが使う問題集の情報（問題本文は不要）。 */
@@ -31,12 +32,41 @@ function sanitizeFileName(name: string): string {
   return cleaned || 'quiz';
 }
 
-export function ShareQuizModal({
+/** 終わっていない共有設定の変更。問題集の ID ごとに、最後に始めたものを持つ。 */
+type PendingChanges = Map<string, Promise<QuizShare>>;
+
+/**
+ * 問題集ごとに `ShareQuizDialog` を作り直す。前の問題集の URL や処理中の表示は残らず、
+ * 切り替えた後・閉じた後に届いた応答も、新しい問題集の画面には反映されない。
+ */
+export function ShareQuizModal({ quiz, ...props }: ShareQuizModalProps) {
+  // 閉じた後も残し、同じ問題集を開き直したときに前の変更を待てるようにする
+  const [pendingChanges] = useState<PendingChanges>(() => new Map());
+
+  if (!quiz) return null;
+  return (
+    <ShareQuizDialog
+      key={`${props.userId}:${quiz.id}`}
+      quiz={quiz}
+      pendingChanges={pendingChanges}
+      {...props}
+    />
+  );
+}
+
+interface ShareQuizDialogProps extends ShareQuizModalProps {
+  quiz: ShareableQuiz;
+  pendingChanges: PendingChanges;
+}
+
+function ShareQuizDialog({
   quiz,
   userId,
   quizRepository,
   onClose,
-}: ShareQuizModalProps) {
+  pendingChanges,
+}: ShareQuizDialogProps) {
+  const quizId = quiz.id;
   const [share, setShare] = useState<QuizShare | null>(null);
   const [loading, setLoading] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -53,47 +83,47 @@ export function ShareQuizModal({
       quizRepository.regenerateShare,
   );
 
-  const loadOrCreateShare = useCallback(async () => {
-    if (!quiz || !userId) return;
-    if (!quizRepository.getShare || !quizRepository.enableShare) {
-      setError('この保存設定では問題集の共有機能を利用できません。');
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-    setNotice(null);
-    setCopied(false);
-    try {
-      const existing = await quizRepository.getShare(quiz.id, userId);
-      if (existing) {
-        setShare(existing);
-      } else {
-        const created = await quizRepository.enableShare(quiz.id, userId);
-        setShare(created);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '共有リンクの取得に失敗しました。');
-    } finally {
-      setLoading(false);
-    }
-  }, [quiz, quizRepository, userId]);
+  const backdropProps = useBackdropClose(onClose);
 
   useEffect(() => {
-    if (!quiz) {
-      setShare(null);
-      setQrSvg(null);
-      setQrDataUrl(null);
+    if (!userId) return;
+    let active = true;
+
+    async function loadOrCreateShare() {
+      if (!quizRepository.getShare || !quizRepository.enableShare) {
+        setError('この保存設定では問題集の共有機能を利用できません。');
+        return;
+      }
+
+      setLoading(true);
       setError(null);
       setNotice(null);
       setCopied(false);
-      return;
+      try {
+        // 閉じる前に始めた変更が残っていれば、その結果が決まってから読み込む
+        await pendingChanges.get(quizId)?.catch(() => undefined);
+        if (!active) return;
+        const existing = await quizRepository.getShare(quizId, userId);
+        // 確認中に閉じられた問題集の共有リンクを、見えないところで作らない
+        if (!active) return;
+        const loaded = existing ?? (await quizRepository.enableShare(quizId, userId));
+        if (active) setShare(loaded);
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : '共有リンクの取得に失敗しました。');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
     }
+
     void loadOrCreateShare();
-  }, [quiz, loadOrCreateShare]);
+    return () => {
+      active = false;
+    };
+  }, [quizId, userId, quizRepository, pendingChanges]);
 
   useEffect(() => {
-    if (!quiz) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
@@ -101,7 +131,7 @@ export function ShareQuizModal({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [quiz, onClose]);
+  }, [onClose]);
 
   useEffect(() => {
     if (!copied) return;
@@ -141,8 +171,6 @@ export function ShareQuizModal({
     };
   }, [share, shareUrl]);
 
-  if (!quiz) return null;
-
   const handleCopyUrl = async () => {
     if (!shareUrl) return;
     setError(null);
@@ -175,13 +203,16 @@ export function ShareQuizModal({
     setError(null);
     setNotice(null);
     if (clearCopied) setCopied(false);
+    const change = action(quizId, userId);
+    pendingChanges.set(quizId, change);
     try {
-      const updated = await action(quiz.id, userId);
+      const updated = await change;
       setShare(updated);
       setNotice(successNotice);
     } catch (err) {
       setError(err instanceof Error ? err.message : fallbackError);
     } finally {
+      pendingChanges.delete(quizId);
       setUpdating(false);
     }
   };
@@ -212,7 +243,7 @@ export function ShareQuizModal({
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
+      {...backdropProps}
     >
       <div
         role="dialog"
