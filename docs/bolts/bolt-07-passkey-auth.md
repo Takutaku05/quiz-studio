@@ -48,8 +48,8 @@ Supabase Auth のネイティブパスキー機能（WebAuthn / `@supabase/supab
    - WebAuthn 非対応ブラウザまたは LocalStorage モード時は非対応の案内を表示し、登録ボタンを無効化する。
 
 ## TDD Plan
-1. `src/repositories/supabaseRepositories.test.ts` と `src/repositories/localStorageRepositories.test.ts` にパスキー CRUD・ログイン・エラーマッピング（`NotAllowedError`, `ERROR_CEREMONY_ABORTED`, `ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED`, `webauthn_challenge_expired`, WebAuthn 非対応等）のテストを書く。
+1. `src/repositories/supabaseAuthRepository.test.ts`・`supabaseAuthErrors.test.ts` と `src/repositories/localStorageRepositories.test.ts` にパスキー CRUD・ログイン・エラーマッピング（`NotAllowedError`, `ERROR_CEREMONY_ABORTED`, `ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED`, `webauthn_challenge_expired`, WebAuthn 非対応等）のテストを書く。
 2. `src/pages/LoginPage.test.tsx` にパスキーログイン成功遷移・失敗表示・サインアップモードでの表示制御テストを書く。
 3. `src/components/PasskeySettingsModal.test.tsx` と `src/pages/DashboardPage.test.tsx` に一覧表示・登録・名称変更・確認付き削除・非対応時表示のテストを書く。
-4. メール欄の入力候補（Issue #10）: `supabaseRepositories.test.ts` に対応判定・中断・期限切れでの再待機・失敗時の `null`、`AppContext.test.tsx` に既存エラーの保持と中断後の成功、`LoginPage.test.tsx` に待機の開始・中断・再開と遷移のテストを書く。
+4. メール欄の入力候補（Issue #10）: `supabaseAuthRepository.test.ts` に対応判定・中断・期限切れでの再待機・失敗時の `null`、`AppContext.test.tsx` に既存エラーの保持と中断後の成功、`LoginPage.test.tsx` に待機の開始・中断・再開と遷移のテストを書く。
 5. 型・リポジトリ・コンテキスト・UI コンポーネントを実装し、全テストとビルドを通す。

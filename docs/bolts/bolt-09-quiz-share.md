@@ -42,5 +42,5 @@
 
 ## TDD Plan
 1. `src/lib/shareRedirect.test.ts`: パス生成、`sanitizeRedirectPath` の拒否パターン、保留トークンの保存・期限切れ、遷移先決定のテスト。
-2. `src/repositories/supabaseRepositories.test.ts` / `localStorageRepositories.test.ts`: 共有 API と各インポート結果のテスト。
+2. `src/repositories/supabaseQuizRepository.test.ts` / `localStorageRepositories.test.ts`: 共有 API と各インポート結果のテスト。
 3. `src/components/ShareQuizModal.test.tsx`、`src/pages/ShareImportPage.test.tsx`、`src/pages/LoginPage.test.tsx`、`src/pages/DashboardPage.test.tsx`、`src/App.test.tsx`: 画面操作と認証をまたぐ遷移のテスト（認証イベントで User オブジェクトが差し替わってもインポートが継続するケースを含む）。

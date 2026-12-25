@@ -27,7 +27,7 @@ Supabase Auth の Google OAuth（`signInWithOAuth`）を利用したソーシャ
    - `LoginPage` に「Googleでログイン」ボタン（区切り線「または」付き）を表示し、クリックで `signInWithGoogle()` を呼び出す。処理中はボタンを無効化し、失敗時はエラーメッセージを表示する。
 
 ## TDD Plan
-1. `src/repositories/supabaseRepositories.test.ts` に `signInWithGoogle`、`onAuthStateChange`、OAuth エラーメッセージ変換、`consumeAuthRedirectError` のテストを追加する。
+1. `src/repositories/supabaseAuthRepository.test.ts` に `signInWithGoogle`・`onAuthStateChange`、`supabaseAuthErrors.test.ts` に OAuth エラーメッセージ変換、`authRedirectError.test.ts` に `consumeAuthRedirectError` のテストを追加する。
 2. `src/repositories/localStorageRepositories.test.ts` に `signInWithGoogle` エラーと `onAuthStateChange` 通知のテストを追加する。
 3. `src/pages/LoginPage.test.tsx` と `src/App.test.tsx` に Google ログインボタン操作、OAuth リダイレクトエラー表示、認証状態変化による `/` 遷移のテストを追加する。
-4. `types.ts`、`supabaseRepositories.ts`、`localStorageRepositories.ts`、`AppContext.tsx`、`LoginPage.tsx` を実装し、全テストとビルドを通す。
+4. `types.ts`、`supabaseAuthRepository.ts`、`supabaseAuthErrors.ts`、`authRedirectError.ts`、`localStorageRepositories.ts`、`AppContext.tsx`、`LoginPage.tsx` を実装し、全テストとビルドを通す。
