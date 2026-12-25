@@ -1,10 +1,17 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, configure, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppRoutes } from '../App';
+import type { User } from '../domain/types';
 import { EmailConfirmationRequiredError } from '../repositories/supabaseRepositories';
 import { buildQuestion } from '../test/fixtures';
-import { renderRoutes } from '../test/renderWithApp';
-import { createTestRepositories, seedQuiz, signUpUser } from '../test/repositories';
+import { renderRoutes, renderWithApp } from '../test/renderWithApp';
+import {
+  createTestRepositories,
+  EmittingAuthRepository,
+  seedQuiz,
+  signUpUser,
+} from '../test/repositories';
 import { LoginPage } from './LoginPage';
 
 function renderLogin(repositories = createTestRepositories()) {
@@ -224,5 +231,250 @@ describe('Bolt 04 & 06: LoginPage', () => {
     ).toBeDisabled();
     expect(screen.getByRole('button', { name: 'ログイン' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: '処理中...' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Issue #10: passkey sign-in from the email field suggestions', () => {
+  const PASSKEY_USER: User = {
+    id: 'pk-user-1',
+    email: 'passkey@example.com',
+    createdAt: '2026-11-13T00:00:00Z',
+  };
+
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  /** 待機の開始を記録し、待機の結果をテストから渡せるようにする。 */
+  function trackAutofillWaits(repositories = createTestRepositories()) {
+    const waits: { signal: AbortSignal; finish: (user: User | null) => Promise<void> }[] = [];
+    vi.spyOn(repositories.authRepository, 'waitForPasskeyAutofill').mockImplementation(
+      (signal) =>
+        new Promise((resolve) => {
+          waits.push({ signal, finish: async (user) => act(async () => resolve(user)) });
+        }),
+    );
+    return {
+      repositories,
+      waits,
+      activeWaits: () => waits.filter(({ signal }) => !signal.aborted),
+    };
+  }
+
+  function restoreFromBfcache() {
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+  }
+
+  it('waits for a passkey in the background without blocking the other sign-in methods', async () => {
+    const { repositories, waits, activeWaits } = trackAutofillWaits();
+    renderLogin(repositories);
+
+    expect(await screen.findByRole('button', { name: 'ログイン' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Googleでログイン' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'パスキーでログイン' })).toBeEnabled();
+    expect(waits).toHaveLength(1);
+    expect(activeWaits()).toHaveLength(1);
+  });
+
+  it('keeps the same wait while the user types', async () => {
+    const user = userEvent.setup();
+    const { repositories, waits, activeWaits } = trackAutofillWaits();
+    renderLogin(repositories);
+
+    await user.type(await screen.findByLabelText('メールアドレス'), 'a@example.com');
+
+    expect(waits).toHaveLength(1);
+    expect(activeWaits()).toHaveLength(1);
+  });
+
+  it('keeps only one wait active in StrictMode', async () => {
+    const { repositories, waits, activeWaits } = trackAutofillWaits();
+    // 画面だけを <StrictMode> で包むと effect が二重に実行されないため、描画全体に適用する
+    configure({ reactStrictMode: true });
+    try {
+      renderLogin(repositories);
+    } finally {
+      configure({ reactStrictMode: false });
+    }
+
+    await screen.findByRole('button', { name: 'ログイン' });
+    expect(waits).toHaveLength(2);
+    expect(activeWaits()).toEqual([waits[1]]);
+  });
+
+  it('offers passkeys in the email field and waits only in sign-in mode', async () => {
+    const user = userEvent.setup();
+    const { repositories, waits, activeWaits } = trackAutofillWaits();
+    renderLogin(repositories);
+    expect(screen.getByLabelText('メールアドレス')).toHaveAttribute(
+      'autocomplete',
+      'email webauthn',
+    );
+
+    await user.click(screen.getByRole('button', { name: '新規登録はこちら' }));
+    expect(screen.getByLabelText('メールアドレス')).toHaveAttribute('autocomplete', 'email');
+    expect(activeWaits()).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: /すでにアカウントをお持ちの方/ }));
+    expect(waits).toHaveLength(2);
+    expect(activeWaits()).toHaveLength(1);
+  });
+
+  it('goes to the dashboard after a passkey is chosen', async () => {
+    const { repositories, waits } = trackAutofillWaits();
+    renderLogin(repositories);
+
+    await waits[0].finish(PASSKEY_USER);
+
+    expect(await screen.findByText('Dashboard Home')).toBeInTheDocument();
+    expect(waits).toHaveLength(1);
+    expect(waits[0].signal.aborted).toBe(true);
+  });
+
+  it('returns to the shared quiz after a passkey is chosen', async () => {
+    const { repositories, waits } = trackAutofillWaits();
+    renderRoutes(
+      { '/login': <LoginPage />, '/share/:token': <div>Share Import Route</div> },
+      { repositories, initialEntries: ['/login?redirect=%2Fshare%2Fabc'] },
+    );
+
+    await waits[0].finish(PASSKEY_USER);
+
+    expect(await screen.findByText('Share Import Route')).toBeInTheDocument();
+  });
+
+  it('uses the latest destination when the share is cancelled while waiting', async () => {
+    const user = userEvent.setup();
+    const { repositories, activeWaits } = trackAutofillWaits();
+    renderRoutes(
+      {
+        '/login': <LoginPage />,
+        '/share/:token': <div>Share Import Route</div>,
+        '/': <div>Dashboard Home</div>,
+      },
+      { repositories, initialEntries: ['/login?redirect=%2Fshare%2Fabc'] },
+    );
+
+    await user.click(screen.getByRole('button', { name: /共有をキャンセル/ }));
+    expect(activeWaits()).toHaveLength(1);
+    await activeWaits()[0].finish(PASSKEY_USER);
+
+    expect(await screen.findByText('Dashboard Home')).toBeInTheDocument();
+  });
+
+  it('stops waiting when the auth event has already moved the user off the login page', async () => {
+    const authRepository = new EmittingAuthRepository();
+    const { repositories, waits } = trackAutofillWaits(createTestRepositories({ authRepository }));
+    renderWithApp(<AppRoutes />, { repositories, initialEntries: ['/login'] });
+    await screen.findByRole('button', { name: 'ログイン' });
+
+    // Supabase は、待機の結果を返す前に認証状態の変化を通知する
+    authRepository.emit(PASSKEY_USER);
+    expect(await screen.findByText(PASSKEY_USER.email)).toBeInTheDocument();
+    expect(waits).toHaveLength(1);
+    expect(waits[0].signal.aborted).toBe(true);
+    await waits[0].finish(PASSKEY_USER);
+
+    expect(screen.getByText(PASSKEY_USER.email)).toBeInTheDocument();
+  });
+
+  it('shows no error when the wait ends without a passkey, and keeps an existing error', async () => {
+    window.history.replaceState(null, '', '/login?error=access_denied');
+    const { repositories, waits } = trackAutofillWaits();
+    renderLogin(repositories);
+
+    await waits[0].finish(null);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Googleログインがキャンセルされました。');
+    expect(waits).toHaveLength(1);
+  });
+
+  it('stops waiting before a password sign-in starts, and waits again when it fails', async () => {
+    const user = userEvent.setup();
+    const { repositories, waits, activeWaits } = trackAutofillWaits();
+    const signIn = vi
+      .spyOn(repositories.authRepository, 'signIn')
+      .mockImplementation(async () => {
+        expect(activeWaits()).toHaveLength(0);
+        throw new Error('メールアドレスまたはパスワードが正しくありません。');
+      });
+    renderLogin(repositories);
+
+    await user.type(screen.getByLabelText('メールアドレス'), 'a@example.com');
+    await user.type(screen.getByLabelText('パスワード'), 'wrongpass');
+    await user.click(screen.getByRole('button', { name: 'ログイン' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('正しくありません');
+    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(waits).toHaveLength(2);
+    expect(activeWaits()).toHaveLength(1);
+  });
+
+  it('stops waiting before the passkey button opens the picker, and waits again when it fails', async () => {
+    const user = userEvent.setup();
+    const { repositories, waits, activeWaits } = trackAutofillWaits();
+    let activeWhenPicking: number | undefined;
+    vi.spyOn(repositories.authRepository, 'signInWithPasskey').mockImplementation(async () => {
+      activeWhenPicking = activeWaits().length;
+      throw new Error('パスキーの操作がキャンセルされたか、タイムアウトしました。');
+    });
+    renderLogin(repositories);
+
+    await user.click(screen.getByRole('button', { name: 'パスキーでログイン' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('キャンセルされたか');
+    expect(activeWhenPicking).toBe(0);
+    expect(waits).toHaveLength(2);
+    expect(activeWaits()).toHaveLength(1);
+  });
+
+  it('does not wait again after another sign-in succeeds', async () => {
+    const user = userEvent.setup();
+    const { repositories, waits } = trackAutofillWaits();
+    vi.spyOn(repositories.authRepository, 'signInWithPasskey').mockResolvedValue(PASSKEY_USER);
+    renderLogin(repositories);
+
+    await user.click(screen.getByRole('button', { name: 'パスキーでログイン' }));
+
+    expect(await screen.findByText('Dashboard Home')).toBeInTheDocument();
+    expect(waits).toHaveLength(1);
+  });
+
+  it('stays stopped during the Google redirect, and waits again when restored from bfcache', async () => {
+    const user = userEvent.setup();
+    const { repositories, waits, activeWaits } = trackAutofillWaits();
+    vi.spyOn(repositories.authRepository, 'signInWithGoogle').mockResolvedValue(undefined);
+    renderLogin(repositories);
+
+    await user.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByRole('button', { name: /Googleへリダイレクト中/ });
+    expect(activeWaits()).toHaveLength(0);
+
+    restoreFromBfcache();
+    expect(waits).toHaveLength(2);
+    expect(activeWaits()).toHaveLength(1);
+  });
+
+  it('replaces the wait when the page is restored from bfcache while waiting', async () => {
+    const { repositories, waits, activeWaits } = trackAutofillWaits();
+    renderLogin(repositories);
+    await screen.findByRole('button', { name: 'ログイン' });
+
+    restoreFromBfcache();
+
+    expect(waits).toHaveLength(2);
+    expect(activeWaits()).toEqual([waits[1]]);
+  });
+
+  it('stops waiting when leaving the page', async () => {
+    const { repositories, activeWaits } = trackAutofillWaits();
+    const { unmount } = renderLogin(repositories);
+    await screen.findByRole('button', { name: 'ログイン' });
+    expect(activeWaits()).toHaveLength(1);
+
+    unmount();
+    expect(activeWaits()).toHaveLength(0);
   });
 });

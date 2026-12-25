@@ -47,6 +47,8 @@ interface AppContextValue {
   signUp: (email: string, password: string, redirectPath?: string) => Promise<User>;
   signInWithGoogle: (redirectPath?: string) => Promise<void>;
   signInWithPasskey: () => Promise<User>;
+  /** 入力候補からのパスキー選択を裏で待つ。ログインしなかったとき（中断・失敗・非対応）は null。 */
+  waitForPasskeyAutofill: (signal: AbortSignal) => Promise<User | null>;
   signOut: () => Promise<void>;
 }
 
@@ -170,6 +172,20 @@ export function AppProvider({
     return signedIn;
   }, [authRepository, setStableUser]);
 
+  const waitForPasskeyAutofill = useCallback(
+    async (signal: AbortSignal) => {
+      const signedIn = (await authRepository.waitForPasskeyAutofill?.(signal)) ?? null;
+      if (!signedIn) return null;
+      setAuthError(null);
+      // 中断より先に認証サーバーへ送信されていると、中断後に成功することがある。
+      // その間に別の方法でログインしていても上書きしないよう、認証状態の通知に任せる。
+      if (signal.aborted) return null;
+      setStableUser(signedIn);
+      return signedIn;
+    },
+    [authRepository, setStableUser],
+  );
+
   const signOut = useCallback(async () => {
     setAuthError(null);
     await authRepository.signOut();
@@ -189,6 +205,7 @@ export function AppProvider({
       signUp,
       signInWithGoogle,
       signInWithPasskey,
+      waitForPasskeyAutofill,
       signOut,
     }),
     [
@@ -203,6 +220,7 @@ export function AppProvider({
       signUp,
       signInWithGoogle,
       signInWithPasskey,
+      waitForPasskeyAutofill,
       signOut,
     ],
   );

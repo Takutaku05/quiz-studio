@@ -564,6 +564,112 @@ describe('SupabaseAuthRepository passkey methods', () => {
     });
   });
 
+  describe('waitForPasskeyAutofill', () => {
+    const signedIn = {
+      data: { user: fakeUser, session: { access_token: 'tok' } },
+      error: null,
+    };
+    const failed = (error: object) => ({ data: null, error });
+
+    function setup(isConditionalMediationAvailable?: () => Promise<boolean>) {
+      enableMockWebAuthn();
+      Object.assign(window.PublicKeyCredential, { isConditionalMediationAvailable });
+      const signInWithPasskey = vi.fn();
+      const repo = new SupabaseAuthRepository({
+        auth: { signInWithPasskey },
+      } as unknown as SupabaseClient);
+      return { repo, signInWithPasskey, controller: new AbortController() };
+    }
+
+    it('waits with conditional mediation and returns the user', async () => {
+      const { repo, signInWithPasskey, controller } = setup(async () => true);
+      signInWithPasskey.mockResolvedValue(signedIn);
+
+      await expect(repo.waitForPasskeyAutofill(controller.signal)).resolves.toEqual({
+        id: 'u1',
+        email: 'a@example.com',
+        createdAt: '2026-01-01T00:00:00Z',
+      });
+      expect(signInWithPasskey).toHaveBeenCalledTimes(1);
+      expect(signInWithPasskey).toHaveBeenCalledWith({
+        options: { mediation: 'conditional', signal: controller.signal },
+      });
+    });
+
+    it.each([
+      ['has no check for it', undefined],
+      ['reports false', async () => false],
+      ['fails to answer', () => Promise.reject(new Error('unavailable'))],
+    ])('does nothing when the browser %s', async (_name, isAvailable) => {
+      const { repo, signInWithPasskey, controller } = setup(isAvailable);
+
+      await expect(repo.waitForPasskeyAutofill(controller.signal)).resolves.toBeNull();
+      expect(signInWithPasskey).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the browser does not support WebAuthn', async () => {
+      const { repo, signInWithPasskey, controller } = setup(async () => true);
+      Object.defineProperty(window, 'PublicKeyCredential', {
+        configurable: true,
+        value: undefined,
+      });
+
+      await expect(repo.waitForPasskeyAutofill(controller.signal)).resolves.toBeNull();
+      expect(signInWithPasskey).not.toHaveBeenCalled();
+    });
+
+    it('does not start when aborted before the browser answers', async () => {
+      let answer!: (available: boolean) => void;
+      const { repo, signInWithPasskey, controller } = setup(
+        () => new Promise((resolve) => (answer = resolve)),
+      );
+
+      const waiting = repo.waitForPasskeyAutofill(controller.signal);
+      controller.abort();
+      answer(true);
+
+      await expect(waiting).resolves.toBeNull();
+      expect(signInWithPasskey).not.toHaveBeenCalled();
+    });
+
+    it('waits again with a new challenge when the challenge has expired', async () => {
+      const { repo, signInWithPasskey, controller } = setup(async () => true);
+      signInWithPasskey
+        .mockResolvedValueOnce(failed({ code: 'webauthn_challenge_expired' }))
+        .mockResolvedValueOnce(signedIn);
+
+      await expect(repo.waitForPasskeyAutofill(controller.signal)).resolves.toMatchObject({
+        id: 'u1',
+      });
+      expect(signInWithPasskey).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not wait again when aborted by the time the challenge expires', async () => {
+      const { repo, signInWithPasskey, controller } = setup(async () => true);
+      signInWithPasskey.mockImplementation(async () => {
+        controller.abort();
+        return failed({ code: 'webauthn_challenge_expired' });
+      });
+
+      await expect(repo.waitForPasskeyAutofill(controller.signal)).resolves.toBeNull();
+      expect(signInWithPasskey).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['an abort', async () => failed({ code: 'ERROR_CEREMONY_ABORTED', name: 'AbortError' })],
+      ['a cancelled prompt', async () => failed({ name: 'NotAllowedError' })],
+      ['a disabled provider', async () => failed({ code: 'provider_disabled' })],
+      ['a missing session', async () => ({ data: { user: fakeUser, session: null }, error: null })],
+      ['an unexpected exception', () => Promise.reject(new Error('network down'))],
+    ])('returns null without retrying after %s', async (_name, respond) => {
+      const { repo, signInWithPasskey, controller } = setup(async () => true);
+      signInWithPasskey.mockImplementation(respond);
+
+      await expect(repo.waitForPasskeyAutofill(controller.signal)).resolves.toBeNull();
+      expect(signInWithPasskey).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('registers a passkey and optionally updates its friendly name', async () => {
     enableMockWebAuthn();
     const registerPasskey = vi.fn().mockResolvedValue({

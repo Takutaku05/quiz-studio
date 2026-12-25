@@ -437,6 +437,26 @@ export class SupabaseAuthRepository implements AuthRepository {
     return toUser(data.user);
   }
 
+  async waitForPasskeyAutofill(signal: AbortSignal): Promise<User | null> {
+    try {
+      if (!this.isPasskeySupported()) return null;
+      if (!(await window.PublicKeyCredential.isConditionalMediationAvailable?.())) return null;
+
+      while (!signal.aborted) {
+        const { data, error } = await this.client.auth.signInWithPasskey({
+          options: { mediation: 'conditional', signal },
+        });
+        if (data?.user && data.session) return toUser(data.user);
+        // The prompt can stay pending past the challenge's lifetime (5 minutes by default);
+        // calling again fetches a fresh one. Retrying other failures could loop forever.
+        if (error?.code !== 'webauthn_challenge_expired') return null;
+      }
+    } catch {
+      // The user did not start this, so there is nothing to report.
+    }
+    return null;
+  }
+
   async registerPasskey(friendlyName?: string): Promise<PasskeyCredential> {
     this.assertPasskeySupported();
     const trimmedName = friendlyName ? validatePasskeyFriendlyName(friendlyName, false) : '';

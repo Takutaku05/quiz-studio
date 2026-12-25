@@ -63,6 +63,9 @@ describe('Bolt 03: localStorageRepositories', () => {
 
     it('reports passkey methods as unavailable in localStorage mode', async () => {
       expect(authRepo.isPasskeySupported()).toBe(false);
+      await expect(
+        authRepo.waitForPasskeyAutofill(new AbortController().signal),
+      ).resolves.toBeNull();
       await expect(authRepo.signInWithPasskey()).rejects.toThrow(
         'パスキー認証はSupabase連携時のみ利用できます。',
       );

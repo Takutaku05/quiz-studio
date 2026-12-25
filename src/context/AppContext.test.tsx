@@ -192,6 +192,46 @@ describe('AppProvider: auth actions', () => {
     );
   });
 
+  it('signs in with a passkey chosen from the autofill suggestions', async () => {
+    const waitForPasskeyAutofill = vi.fn().mockResolvedValue(ALICE);
+    const { result } = await renderLoadedApp(silentAuthRepository({ waitForPasskeyAutofill }));
+    const { signal } = new AbortController();
+
+    const signedIn = await act(() => result.current.waitForPasskeyAutofill(signal));
+
+    expect(waitForPasskeyAutofill).toHaveBeenCalledWith(signal);
+    expect(signedIn).toEqual(ALICE);
+    expect(result.current.user).toEqual(ALICE);
+  });
+
+  it('waits for nothing when the repository has no passkey autofill', async () => {
+    const { result } = await renderLoadedApp(silentAuthRepository());
+    const { signal } = new AbortController();
+    await act(() =>
+      expect(result.current.waitForPasskeyAutofill(signal)).resolves.toBeNull(),
+    );
+    expect(result.current.user).toBeNull();
+  });
+
+  it('does not replace a newer sign-in with a passkey that succeeds after the abort', async () => {
+    const passkeyUser = deferred<User | null>();
+    const { result } = await renderLoadedApp(
+      silentAuthRepository({
+        signIn: async () => BOB,
+        waitForPasskeyAutofill: () => passkeyUser.promise,
+      }),
+    );
+    const controller = new AbortController();
+
+    const waiting = result.current.waitForPasskeyAutofill(controller.signal);
+    controller.abort();
+    await act(() => result.current.signIn('bob@example.com', TEST_PASSWORD));
+    await act(async () => passkeyUser.resolve(ALICE));
+
+    await expect(waiting).resolves.toBeNull();
+    expect(result.current.user).toEqual(BOB);
+  });
+
   it('keeps the user signed in when signing out fails', async () => {
     const { result } = await renderLoadedApp(
       silentAuthRepository({
@@ -235,6 +275,23 @@ describe('AppProvider: OAuth redirect errors', () => {
     await act(() =>
       expect(result.current.signIn('missing@example.com', TEST_PASSWORD)).rejects.toThrow(),
     );
+    expect(result.current.authError).toBeNull();
+  });
+
+  it('keeps the error while waiting for a passkey, and clears it once signed in', async () => {
+    window.history.replaceState(null, '', '/login?error=access_denied');
+    const authRepository = new LocalAuthRepository();
+    const waitForPasskeyAutofill = vi
+      .spyOn(authRepository, 'waitForPasskeyAutofill')
+      .mockResolvedValueOnce(null);
+    const { result } = await renderLoadedApp(authRepository);
+    const { signal } = new AbortController();
+
+    await act(() => result.current.waitForPasskeyAutofill(signal));
+    expect(result.current.authError).toBe(CANCELLED);
+
+    waitForPasskeyAutofill.mockResolvedValueOnce(ALICE);
+    await act(() => result.current.waitForPasskeyAutofill(signal));
     expect(result.current.authError).toBeNull();
   });
 });
