@@ -10,7 +10,7 @@ Issue #48 に基づき、1問に2つ以上の正解を設定し、解答時に�
 - **取り込み (`src/domain/csvParser.ts`)**: `parseAnswerNumbers(raw)` が `1` / `1,3` / `3, 1` を昇順の配列にし、形式の誤り・番号の重複を区別して返す。JSON の配列は `1,3` の文字列にそろえてから、CSV / Excel と同じ `validateQuestionRows` で検証する。
   - CSV で `1,3` を囲み忘れると列がずれ、`answer=1`・`explanation=3` として取り込めてしまう。`answer` と次の列がどちらも `1〜4` の1文字で、ヘッダーより列が多い行はエラーにする（`answer` が最後の列なら、余ったセルを見る）。解説のセルごと省かれて列が余らない行や、ヘッダーに余分な列がある場合は、正しい行と区別できないため検出しない。
 - **採点 (`src/domain/quizEngine.ts`)**: `isCorrectSelection(selected, correctAnswers)` が集合の完全一致で判定する。画面・リザルト・「間違えた問題だけ解く」はすべてこの関数を使う。リザルトの項目は `selectedTexts` / `correctTexts`（配列、表示順）を持ち、`selectedTexts` が空ならスキップとする。
-- **解答画面 (`src/pages/QuizPlayPage.tsx`)**: 確定前の選択を `draftSelection`、確定済みの解答を `answers` に分ける。記録・途中保存は `confirmAnswer` の1か所に集める。
+- **解答画面 (`src/pages/QuizPlayPage.tsx`、進行の状態は `src/lib/useQuizProgress.ts`)**: 確定前の選択を `draftSelection`、確定済みの解答を `answers` に分ける。記録・途中保存は `confirmAnswer` の1か所に集める。
   - 正解1つ × 一問一答: 押した瞬間に確定（従来どおり）。
   - 正解1つ × テスト: 押すと `draftSelection` を置き換え、「次へ」で確定（従来どおり）。
   - 複数正解 × 一問一答: 押すたびに選択 / 解除し、「回答する」で確定。

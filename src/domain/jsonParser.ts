@@ -336,12 +336,8 @@ function parseSinglePayload(payload: string): TextImportParseResult {
   };
 }
 
-function resolveBlockCandidates(text: string): {
-  blocks: string[];
-  results: TextImportParseResult[];
-  chosenIndex: number;
-} {
-  const trimmed = text.replace(/^\uFEFF/, '').trim();
+/** Parses the first valid code block, or the text itself when there is none. */
+function parseBestCandidate(trimmed: string): TextImportParseResult {
   const blocks = extractCodeBlocks(trimmed);
   if (blocks.length === 0) {
     const direct = parseSinglePayload(trimmed);
@@ -350,22 +346,16 @@ function resolveBlockCandidates(text: string): {
       if (span && span !== trimmed) {
         const spanResult = parseSinglePayload(span);
         if (spanResult.ok) {
-          return { blocks: [span], results: [spanResult], chosenIndex: 0 };
+          return spanResult;
         }
       }
     }
-    return {
-      blocks: [trimmed],
-      results: [direct],
-      chosenIndex: 0,
-    };
+    return direct;
   }
 
   const results = blocks.map((block) => parseSinglePayload(block));
-  const validIndex = results.findIndex((res) => res.ok);
-  if (validIndex >= 0) {
-    return { blocks, results, chosenIndex: validIndex };
-  }
+  const valid = results.find((res) => res.ok);
+  if (valid) return valid;
 
   // Fallback when inner ``` lines broke the fenced block or JSON sits inside prose/fences.
   const fallbacks = [extractOuterFenceBlock(trimmed), extractJsonBracketSpan(trimmed)].filter(
@@ -375,26 +365,11 @@ function resolveBlockCandidates(text: string): {
   for (const candidate of fallbacks) {
     const res = parseSinglePayload(candidate);
     if (res.ok) {
-      return {
-        blocks: [...blocks, candidate],
-        results: [...results, res],
-        chosenIndex: blocks.length,
-      };
+      return res;
     }
   }
 
-  return {
-    blocks,
-    results,
-    chosenIndex: 0,
-  };
-}
-
-export function extractImportPayloadFromText(text: string): string {
-  const trimmed = text.replace(/^\uFEFF/, '').trim();
-  if (!trimmed) return '';
-  const { blocks, chosenIndex } = resolveBlockCandidates(trimmed);
-  return blocks[chosenIndex]?.trim() ?? '';
+  return results[0];
 }
 
 export function parseQuizTextInput(text: string): TextImportParseResult {
@@ -425,6 +400,5 @@ export function parseQuizTextInput(text: string): TextImportParseResult {
     };
   }
 
-  const { results, chosenIndex } = resolveBlockCandidates(trimmed);
-  return results[chosenIndex];
+  return parseBestCandidate(trimmed);
 }
