@@ -1,12 +1,12 @@
 # 要件定義書（System Requirements Document）
 
-> 最終更新: 2026-12-25（ChatGPT 連携の許可画面と、連携アプリの権限の制限を追加（Issue #75）。§2.1・§2.2・§3.3・§3.5。詳細は `docs/requirements-chatgpt-connect.md`。ChatGPT からの接続を確かめるテスト用 MCP サーバーを追加（Issue #73）。§1・§3.7。詳細は `docs/requirements-mcp-test.md`。パスキーが未登録の人に、ログイン後のダッシュボードで一度だけ登録を案内するモーダルを追加（Issue #34）。§2.1・§3.3。学習記録の保存に失敗したときの自動再試行と、同じ解答を二重に数えない仕組みを追加（Issue #45）。§2.1・§3.5。ログイン画面のメール欄の入力候補からパスキーでログインできるように変更（Issue #10）。§2.1・§3.3。共有モーダルを切り替えた・閉じた後に届いた応答の扱いと、背景クリックで閉じる条件を追加（Issue #52・#39）。§2.1。クイズプレイ画面で問題集の取得に失敗したときの表示を追加（Issue #56）。§2.1。ダッシュボードの一覧の取得・削除・ログアウトに失敗したときの表示を追加（Issue #54）。§2.1。2026-12-22: 1問に複数の正解を設定できるように変更（Issue #48）。§2.1・§3.1・§3.2・§3.5。2026-12-21: ダッシュボードは問題本文を取得せず、問題数と、DB 側で集計した問題集ごとの苦手問題数だけを取得するように変更（Issue #46）。2026-11-20: ホーム画面に追加して standalone 表示で使える PWA 化と、スマホ・iPad 向けの「ホーム画面に追加」案内を反映。詳細は `docs/requirements-pwa.md`。「AIで問題集を作る」導線は `docs/requirements-chatgpt-import.md`、学習履歴・途中再開は `docs/requirements-review-and-resume.md`）
+> 最終更新: 2026-12-25（ChatGPT から問題集を保存する MCP サーバーを追加し、テスト用サーバーを廃止（Issue #76）。§1・§3.7。ChatGPT 連携の許可画面と、連携アプリの権限の制限を追加（Issue #75）。§2.1・§2.2・§3.3・§3.5。詳細は `docs/requirements-chatgpt-connect.md`。ChatGPT からの接続を確かめるテスト用 MCP サーバーを追加（Issue #73）。§1・§3.7。詳細は `docs/requirements-mcp-test.md`。パスキーが未登録の人に、ログイン後のダッシュボードで一度だけ登録を案内するモーダルを追加（Issue #34）。§2.1・§3.3。学習記録の保存に失敗したときの自動再試行と、同じ解答を二重に数えない仕組みを追加（Issue #45）。§2.1・§3.5。ログイン画面のメール欄の入力候補からパスキーでログインできるように変更（Issue #10）。§2.1・§3.3。共有モーダルを切り替えた・閉じた後に届いた応答の扱いと、背景クリックで閉じる条件を追加（Issue #52・#39）。§2.1。クイズプレイ画面で問題集の取得に失敗したときの表示を追加（Issue #56）。§2.1。ダッシュボードの一覧の取得・削除・ログアウトに失敗したときの表示を追加（Issue #54）。§2.1。2026-12-22: 1問に複数の正解を設定できるように変更（Issue #48）。§2.1・§3.1・§3.2・§3.5。2026-12-21: ダッシュボードは問題本文を取得せず、問題数と、DB 側で集計した問題集ごとの苦手問題数だけを取得するように変更（Issue #46）。2026-11-20: ホーム画面に追加して standalone 表示で使える PWA 化と、スマホ・iPad 向けの「ホーム画面に追加」案内を反映。詳細は `docs/requirements-pwa.md`。「AIで問題集を作る」導線は `docs/requirements-chatgpt-import.md`、学習履歴・途中再開は `docs/requirements-review-and-resume.md`）
 
 ## 1. システムアーキテクチャ構成
 
 バックエンドサーバーを自前で持たず、フロントエンド（SPA）からBaaS（Supabase）へ直接通信するサーバーレス構成とする。Supabase の接続情報（`VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY`）が未設定の場合、およびテスト実行時は、同じリポジトリインターフェースを実装した `localStorage` 版で動作する。
 
-例外として、ChatGPT からの接続を確かめるためのテスト用 MCP サーバー（3.7）を、本アプリとは別の Cloudflare Worker として置く。本アプリからは呼び出さず、Supabase にも接続しない。
+例外として、ChatGPT から問題集を保存するための MCP サーバー（3.7）を、本アプリとは別の Cloudflare Worker として置く。本アプリからは呼び出さない。
 
 | レイヤー | 採用技術・サービス | 用途・選定理由 |
 | ----- | ----- | ----- |
@@ -379,11 +379,10 @@ CSV・Excel（`.xlsx`）・JSON（`.json`）・テキスト貼り付け（CSV / 
 * スマホ・iPad のブラウザでダッシュボードを開いたときだけ、上部に「ホーム画面に追加」の案内を出す。Android は `beforeinstallprompt` を保持してボタンからインストール確認を出し、iPhone / iPad は共有ボタンからの手順を表示する。ホーム画面から起動中・PC では出さず、「閉じる」を押すと 30 日間出さない。
 * Web Push 通知・オフライン対応は対象外。
 
-### 3.7 テスト用 MCP サーバー仕様
+### 3.7 ChatGPT から問題集を保存する MCP サーバー仕様
 
-詳細は `docs/requirements-mcp-test.md` を参照。
+詳細は `docs/requirements-chatgpt-connect.md` §3.4 を参照。
 
-* 将来 ChatGPT から問題集を直接追加できるようにする前に、ChatGPT から自作の MCP サーバーへ接続できるかを確かめるためのもの。確認が終わったら Worker ごと削除する。
-* 本アプリとは別の Cloudflare Worker（`quiz-studio-mcp-test`、`workers.dev` の URL）で動かす。本アプリの `wrangler.jsonc` と `npm run deploy` には含めない。
-* ツールは `ping`（接続の確認）と `add_quiz_test`（問題集を受け取り、3.1.4 と同じルールで検証した結果を返す）の2つ。
-* 認証は無く、受け取った内容は保存しない。Supabase の接続情報も持たない。
+* 本アプリとは別の Cloudflare Worker（`quiz-studio-mcp`、`https://quiz-studio-mcp.takutakus.com/mcp`）で動かす。本アプリの `wrangler.jsonc` と `npm run deploy` には含めない。
+* ツールは `add_quiz` の1つ。問題集を 3.1.4 と同じルールで検証し、本人の新しい問題集として保存して、その URL を返す。
+* Supabase Auth が連携アプリに発行したトークンを必須とし、そのトークンのまま保存する。特別な権限の鍵は持たないため、できる操作は 3.5 の連携アプリの制限の範囲に収まる。
