@@ -22,6 +22,7 @@ type ConsentState =
   | { phase: 'loading' }
   | { phase: 'asking'; submitting: boolean; error: string | null }
   | { phase: 'leaving' }
+  | { phase: 'finished' }
   | { phase: 'failed'; message: string };
 
 function toMessage(error: unknown): string {
@@ -48,6 +49,30 @@ function ConsentProgress({ message }: { message: string }) {
   );
 }
 
+function DashboardLink() {
+  return (
+    <Link
+      to="/"
+      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors"
+    >
+      <ArrowLeft className="w-4 h-4" />
+      <span>ダッシュボードへ戻る</span>
+    </Link>
+  );
+}
+
+function ConsentFinished() {
+  return (
+    <ConsentCard>
+      <div className="text-center space-y-4">
+        <h1 className="text-lg font-bold text-slate-900">連携の手続きは終わりました</h1>
+        <p className="text-sm text-slate-600">続きは ChatGPT で操作してください。</p>
+        <DashboardLink />
+      </div>
+    </ConsentCard>
+  );
+}
+
 function ConsentFailure({ message }: { message: string }) {
   return (
     <ConsentCard>
@@ -59,13 +84,7 @@ function ConsentFailure({ message }: { message: string }) {
         <p role="alert" className="text-sm text-slate-600">
           {message}
         </p>
-        <Link
-          to="/"
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>ダッシュボードへ戻る</span>
-        </Link>
+        <DashboardLink />
       </div>
     </ConsentCard>
   );
@@ -149,13 +168,28 @@ export function OAuthConsentPage() {
     };
   }, [authRepository, authorizationId, returnToChatGpt, userId, validId]);
 
+  // ブラウザの「戻る」で移動前の画面が復元されると、「戻っています」のまま止まってしまう。
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setState((prev) => (prev.phase === 'leaving' ? { phase: 'finished' } : prev));
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
+
   const decide = async (decision: OAuthDecision) => {
     if (!authRepository.decideOAuthAuthorization) return;
+    const request = requestRef.current;
     setState({ phase: 'asking', submitting: true, error: null });
     try {
-      returnToChatGpt(await authRepository.decideOAuthAuthorization(authorizationId, decision));
+      const url = await authRepository.decideOAuthAuthorization(authorizationId, decision);
+      if (requestRef.current === request) returnToChatGpt(url);
     } catch (error) {
-      setState({ phase: 'asking', submitting: false, error: toMessage(error) });
+      // 送信中に別のユーザーに切り替わったときは、新しい要求の表示を上書きしない。
+      if (requestRef.current === request) {
+        setState({ phase: 'asking', submitting: false, error: toMessage(error) });
+      }
     }
   };
 
@@ -167,6 +201,7 @@ export function OAuthConsentPage() {
   }
   if (state.phase === 'failed') return <ConsentFailure message={state.message} />;
   if (state.phase === 'loading') return <ConsentProgress message="連携の内容を確認しています..." />;
+  if (state.phase === 'finished') return <ConsentFinished />;
   if (state.phase === 'leaving') return <ConsentProgress message="ChatGPT に戻っています..." />;
 
   return (

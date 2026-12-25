@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -103,6 +103,40 @@ describe('OAuthConsentPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('通信に失敗しました');
     expect(screen.getByRole('button', { name: '許可する' })).toBeEnabled();
     expect(redirectToExternal).not.toHaveBeenCalled();
+  });
+
+  it('ignores the result of a decision when the user has changed', async () => {
+    let failDecision: (error: Error) => void = () => {};
+    authRepository.decideOAuthAuthorization.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        failDecision = reject;
+      }),
+    );
+    renderConsent(authRepository);
+    await userEvent.click(await screen.findByRole('button', { name: '許可する' }));
+
+    authRepository.getOAuthAuthorization.mockRejectedValue(new Error('期限が切れています'));
+    authRepository.emit({ ...USER, id: 'u2', email: 'other@example.com' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('期限が切れています');
+    await act(async () => failDecision(new Error('前のユーザーのエラー')));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('期限が切れています');
+  });
+
+  it('does not get stuck when the user comes back from ChatGPT with the back button', async () => {
+    authRepository.decideOAuthAuthorization.mockResolvedValue(`${CALLBACK}?code=xyz`);
+    renderConsent(authRepository);
+    await userEvent.click(await screen.findByRole('button', { name: '許可する' }));
+    await screen.findByText('ChatGPT に戻っています...');
+
+    const pageShow = new Event('pageshow');
+    Object.defineProperty(pageShow, 'persisted', { value: true });
+    act(() => {
+      window.dispatchEvent(pageShow);
+    });
+
+    expect(screen.getByText('連携の手続きは終わりました')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'ダッシュボードへ戻る' })).toBeInTheDocument();
   });
 
   it('returns to ChatGPT without asking when it was already approved', async () => {

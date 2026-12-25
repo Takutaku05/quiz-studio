@@ -112,7 +112,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
 6. `supabase/migrations/20261225000000_add_answer_id_to_record_question_answer.sql`
    - 再送された解答を二重に数えないための `question_stats.recent_answer_ids` と、解答 ID を受け取る `record_question_answer`。**新しい画面をデプロイする前に適用してください**（旧バージョンの画面は適用後もそのまま動きます）
 7. `supabase/migrations/20261225120000_restrict_oauth_clients.sql`
-   - 連携アプリ（ChatGPT）のトークンでできる操作を、自分の問題集の参照・作成だけに制限。**OAuth サーバーを有効にする前に適用してください**
+   - 連携アプリ（ChatGPT）のトークンでできる操作を、自分の問題集の参照と、新しい問題集の作成だけに制限。**OAuth サーバーを有効にする前に適用してください**
 
 ### 2. Google OAuth ログイン設定（任意）
 

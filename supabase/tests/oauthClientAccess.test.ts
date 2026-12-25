@@ -91,6 +91,17 @@ describe('OAuth client token', () => {
     ]);
   });
 
+  it('cannot add questions to an existing quiz, even one it created', async () => {
+    const insertQuestion = `
+      insert into public.questions (quiz_id, order_index, question, choice1, choice2, answer, correct_answers)
+      values ($1, 99, 'Q2', 'A', 'B', 1, '{1}') returning question
+    `;
+    for (const quizId of [await createQuiz(OWNER), await createQuiz(OWNER_VIA_APP)]) {
+      await expect(rows(OWNER_VIA_APP, insertQuestion, [quizId])).rejects.toThrow('row-level security');
+      expect(await rows(OWNER, insertQuestion, [quizId])).toEqual([{ question: 'Q2' }]);
+    }
+  });
+
   it('cannot see, create, change or stop a share', async () => {
     const sharedId = await createQuiz(OWNER);
     const token = await shareQuiz(OWNER, sharedId);
@@ -136,6 +147,23 @@ describe('OAuth client token', () => {
 });
 
 describe('normal session', () => {
+  it('can delete an imported quiz and import it again', async () => {
+    const token = await shareQuiz(OWNER, await createQuiz(OWNER));
+    const importQuiz = 'select public.import_shared_quiz($1) as result';
+
+    for (let i = 0; i < 2; i += 1) {
+      const [{ result }] = await rows<{ result: { status: string; quizId: string } }>(
+        OTHER,
+        importQuiz,
+        [token],
+      );
+      expect(result.status).toBe('imported');
+      expect(await rows(OTHER, 'delete from public.quizzes returning id')).toEqual([
+        { id: result.quizId },
+      ]);
+    }
+  });
+
   it('can still share, import, study and delete', async () => {
     const quizId = await createQuiz(OWNER);
     const token = await shareQuiz(OWNER, quizId);
@@ -155,26 +183,45 @@ describe('normal session', () => {
   });
 });
 
-/** 連携アプリに許可する操作。ここに無い操作は、制限ポリシーで拒否する。 */
-const ALLOWED_FOR_APPS = ['questions:INSERT', 'questions:SELECT', 'quizzes:INSERT', 'quizzes:SELECT'];
+/** 連携アプリに無条件で許可する操作。ここに無い操作には、制限ポリシーが必要になる。 */
+const UNRESTRICTED_FOR_APPS = ['questions:SELECT', 'quizzes:INSERT', 'quizzes:SELECT'];
 
-it('restricts OAuth clients on every table, including ones added later', async () => {
-  const { rows: open } = await db.query<{ operation: string }>(`
-    select c.relname || ':' || op.cmd as operation
-    from pg_class c
-    cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) as op(cmd)
-    where c.relnamespace = 'public'::regnamespace
-      and c.relkind in ('r', 'p')
-      and not (c.relrowsecurity and exists (
-        select 1 from pg_policies p
-        where p.schemaname = 'public'
-          and p.tablename = c.relname
-          and p.permissive = 'RESTRICTIVE'
-          and p.cmd in (op.cmd, 'ALL')
-          and coalesce(p.qual, p.with_check) like '%is_oauth_client%'
-      ))
-    order by 1
-  `);
+describe('access added later', () => {
+  it('restricts OAuth clients on every table', async () => {
+    const { rows: open } = await db.query<{ operation: string }>(`
+      select c.relname || ':' || op.cmd as operation
+      from pg_class c
+      cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) as op(cmd)
+      where c.relnamespace = 'public'::regnamespace
+        and c.relkind in ('r', 'p')
+        and not (c.relrowsecurity and exists (
+          select 1 from pg_policies p
+          where p.schemaname = 'public'
+            and p.tablename = c.relname
+            and p.permissive = 'RESTRICTIVE'
+            and p.cmd in (op.cmd, 'ALL')
+            and coalesce(p.qual, p.with_check) like '%is_oauth_client%'
+        ))
+      order by 1
+    `);
 
-  expect(open.map((row) => row.operation)).toEqual(ALLOWED_FOR_APPS);
+    expect(open.map((row) => row.operation)).toEqual(UNRESTRICTED_FOR_APPS);
+  });
+
+  // ビューと security definer の関数は RLS を通らない。増やすときは、連携アプリから使えてよいかを確かめる
+  it('has no unreviewed view or function that bypasses RLS', async () => {
+    const { rows: bypassing } = await db.query<{ name: string }>(`
+      select relname as name from pg_class
+      where relnamespace = 'public'::regnamespace and relkind in ('v', 'm')
+      union all
+      select proname from pg_proc
+      where pronamespace = 'public'::regnamespace and prosecdef
+      order by 1
+    `);
+
+    expect(bypassing.map((row) => row.name)).toEqual([
+      'get_shared_quiz_summary',
+      'import_shared_quiz',
+    ]);
+  });
 });

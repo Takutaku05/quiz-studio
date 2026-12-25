@@ -40,9 +40,10 @@ Supabase Auth の OAuth 2.1 サーバー機能（ベータ）を使う。
   - 自分で ChatGPT から始めた覚えが無ければ拒否するように促す文。
 - **操作**: 「許可する」「許可しない」。処理中はどちらも押せない。失敗したら理由を表示し、もう一度選べる。
 - **許可済みのとき**: 同じ連携を以前に許可していれば、Supabase が自動で許可する。画面では選ばせずに ChatGPT へ戻す。
-- **ChatGPT 以外の要求**: 戻り先が次のどちらかに一致しなければ「許可できない連携です」と表示し、許可ボタンを出さない。戻り先へも移動しない。
+- **ChatGPT 以外の要求**: 戻り先が次のどちらかに一致しなければ「ChatGPT 以外のアプリからの要求のため、許可できません」と表示し、許可ボタンを出さない。戻り先へも移動しない。
   - `https://chatgpt.com/connector_platform_oauth_redirect`
   - `https://chatgpt.com/connector/oauth/<ID>`
+- **ChatGPT からブラウザの「戻る」で戻ったとき**: 「連携の手続きは終わりました」と、ダッシュボードへのリンクを表示する。
 - **エラー**: `authorization_id` が無い、期限切れ、処理済みのときは「連携の受付が見つからないか、期限が切れています」と表示し、ChatGPT からやり直すように案内する。`localStorage` 動作時は、連携に対応していないことを表示する。
 
 - **枠内表示の禁止**: 他サイトの枠内に表示させ、気付かないうちに押させる手口を防ぐため、アプリ全体で `frame-ancestors 'none'` と `X-Frame-Options: DENY` を返す（`public/_headers`）。
@@ -54,15 +55,17 @@ Supabase Auth の OAuth 2.1 サーバー機能（ベータ）を使う。
 
 | 対象 | 連携アプリ | 本人（アプリの画面） |
 | --- | --- | --- |
-| `quizzes` / `questions` の閲覧・追加 | できる（本人のものだけ） | 変更なし |
-| `quizzes` / `questions` の変更・削除 | できない | 変更なし |
+| 問題集（`quizzes` / `questions`）の閲覧 | できる（本人のものだけ） | 変更なし |
+| 新しい問題集の追加 | できる | 変更なし |
+| 既存の問題集の変更・削除、問題の追加 | できない | 変更なし |
 | `quiz_shares` / `quiz_share_imports` | できない | 変更なし |
 | `question_stats` / `quiz_sessions` | できない | 変更なし |
 | メールアドレス・パスワード・パスキーの変更 | できない（Supabase Auth が拒否する） | 変更なし |
 
 - 判定は DB 関数 `is_oauth_client()` にまとめる。
+- 問題（`questions`）は、問題集を作るのと同じトランザクションの中でだけ追加できる。そのため、連携アプリは `create_quiz_with_questions` で問題集と問題を一度に作る。
 - `import_shared_quiz` は RLS を通らない関数（`security definer`）なので、`quiz_share_imports` への書き込みをトリガーで拒否する。拒否すると、コピーの作成も取り消される。
-- **テーブルを追加するときは、連携アプリに許可するかを決め、許可しないなら制限ポリシーを付ける。** 制限ポリシーが無いテーブルがあると、自動テストが失敗する。
+- **テーブルを追加するときは、連携アプリに許可するかを決め、許可しないなら制限ポリシーを付ける。** 制限ポリシーが無いテーブルがあると、自動テストが失敗する。RLS を通らないビューや `security definer` の関数を増やしたときも失敗するので、連携アプリから使えてよいかを確かめる。
 
 ### 3.4 本番への反映の順番
 権限の制限が無いまま連携を有効にしないように、次の順番で行う。
@@ -70,6 +73,7 @@ Supabase Auth の OAuth 2.1 サーバー機能（ベータ）を使う。
 1. マイグレーションを適用する。
 2. 許可画面を含むアプリをデプロイする。
 3. Supabase Dashboard の `Authentication -> OAuth Server` で、OAuth サーバーを有効にし、Authorization Path を `/oauth/consent` にする。
+   - 許可画面を開くアドレスは `Authentication -> URL Configuration` の Site URL になる。Site URL が公開 URL と違うと、許可画面で「期限が切れています」と表示されることがある。
 4. MCP サーバーができたら（#76）、同じ画面で Dynamic Client Registration を有効にする。それまでは無効のままにする。
 
 止めるときは、OAuth サーバーを無効にする。
