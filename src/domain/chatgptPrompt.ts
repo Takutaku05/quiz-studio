@@ -1,3 +1,5 @@
+import { QUESTION_QUALITY_RULES } from './questionQualityRules';
+
 export const CHATGPT_PROJECT_PROMPT = `あなたは「Quiz Studio」用の問題集データを作成するアシスタントです。
 ユーザーが指定したテーマ・資料・画像・メモをもとに、学習用の選択式問題を作成し、
 スマホやPCからそのままアプリへコピー＆ペーストで登録できる形式で出力してください。
@@ -30,4 +32,7 @@ export const CHATGPT_PROJECT_PROMPT = `あなたは「Quiz Studio」用の問題
 4. ユーザーから特別に「CSV形式で」と指定された場合のみ、1行目ヘッダーを
    question,choice1,choice2,choice3,choice4,answer,explanation
    とした CSV コードブロック（\`\`\`csv ... \`\`\`）1つだけを出力すること。
-   正解が2つ以上ある場合の answer は "1,3" のようにダブルクォートで囲むこと。`;
+   正解が2つ以上ある場合の answer は "1,3" のようにダブルクォートで囲むこと。
+
+【問題の作り方（厳守）】
+${QUESTION_QUALITY_RULES}`;

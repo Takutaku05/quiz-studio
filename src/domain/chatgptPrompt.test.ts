@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHATGPT_PROJECT_PROMPT } from './chatgptPrompt';
 import { REQUIRED_CSV_HEADERS } from './csvParser';
 import { parseQuizTextInput } from './jsonParser';
+import { QUESTION_QUALITY_RULES } from './questionQualityRules';
 
 describe('Bolt 14: chatgptPrompt', () => {
   it('defines the fileless ChatGPT Project prompt with JSON primary format and CSV fallback', () => {
@@ -17,6 +18,10 @@ describe('Bolt 14: chatgptPrompt', () => {
   it('explains how to write multiple correct answers in JSON and CSV', () => {
     expect(CHATGPT_PROJECT_PROMPT).toContain('[1, 3]');
     expect(CHATGPT_PROJECT_PROMPT).toContain('"1,3"');
+  });
+
+  it('tells the AI how to write good questions, not only the format', () => {
+    expect(CHATGPT_PROJECT_PROMPT).toContain(QUESTION_QUALITY_RULES);
   });
 
   it('has a valid JSON example structure inside the prompt template', () => {
