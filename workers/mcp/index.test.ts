@@ -53,9 +53,18 @@ function createToken({
     .sign(key);
 }
 
-/** Supabase への通信だけを差し替え、保存の要求を記録する。 */
-function stubSupabase({ saveError = false } = {}) {
+interface SupabaseStub {
+  saveError?: boolean;
+  /** `quizzes` の取得への応答（PostgREST の行） */
+  quizRows?: unknown;
+  /** `update_quiz` への応答。省略すると新しい版番号 4 を返す */
+  updateError?: { code: string; message: string; status: number };
+}
+
+/** Supabase への通信だけを差し替え、保存と取得の要求を記録する。 */
+function stubSupabase({ saveError = false, quizRows, updateError }: SupabaseStub = {}) {
   const saves: { authorization: string | null; body: unknown }[] = [];
+  const reads: URL[] = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     const { origin, pathname } = new URL(request.url);
@@ -70,10 +79,25 @@ function stubSupabase({ saveError = false } = {}) {
         ? Response.json({ code: 'XX000', message: 'secret db detail' }, { status: 500 })
         : Response.json(QUIZ_ID);
     }
+    if (pathname === '/rest/v1/rpc/update_quiz') {
+      saves.push({
+        authorization: request.headers.get('authorization'),
+        body: await request.json(),
+      });
+      if (!updateError) return Response.json(4);
+      const { status, ...body } = updateError;
+      return Response.json(body, { status });
+    }
+    if (pathname === '/rest/v1/quizzes' && request.method === 'GET' && quizRows !== undefined) {
+      reads.push(new URL(request.url));
+      return quizRows instanceof Error
+        ? Response.json({ code: 'XX000', message: quizRows.message }, { status: 500 })
+        : Response.json(quizRows);
+    }
     // 保存後の読み直しに失敗すると、保存済みなのに再実行されて二重になる。保存以外の通信はしない
     throw new Error(`Unexpected request: ${pathname}`);
   });
-  return saves;
+  return { saves, reads };
 }
 
 afterEach(() => {
@@ -81,7 +105,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function addQuiz(args: Record<string, unknown>, era: Era = 'modern') {
+async function callTool(name: string, args: Record<string, unknown>, era: Era = 'modern') {
   const token = await createToken();
   const client = new Client(
     { name: 'test-client', version: '1.0.0' },
@@ -95,12 +119,16 @@ async function addQuiz(args: Record<string, unknown>, era: Era = 'modern') {
   );
   try {
     const { tools } = await client.listTools();
-    const result = await client.callTool({ name: 'add_quiz', arguments: args });
+    const result = await client.callTool({ name, arguments: args });
     const text = result.content.map((item) => (item.type === 'text' ? item.text : '')).join('\n');
     return { token, tools, isError: result.isError === true, text };
   } finally {
     await client.close();
   }
+}
+
+function addQuiz(args: Record<string, unknown>, era: Era = 'modern') {
+  return callTool('add_quiz', args, era);
 }
 
 const VALID_QUESTION = {
@@ -112,7 +140,7 @@ const VALID_QUESTION = {
 
 describe.each<Era>(['legacy', 'modern'])('add_quiz (%s client)', (era) => {
   it("saves the quiz with the user's token and returns its URL", async () => {
-    const saves = stubSupabase();
+    const { saves } = stubSupabase();
     const result = await addQuiz(
       {
         title: ' 地理 ',
@@ -165,13 +193,25 @@ describe.each<Era>(['legacy', 'modern'])('add_quiz (%s client)', (era) => {
     ]);
   });
 
-  it('is the only tool and is declared as a write that needs sign-in', async () => {
+  it('declares which tools write, and that all of them need sign-in', async () => {
     stubSupabase();
     const { tools } = await addQuiz({ title: '地理', questions: [VALID_QUESTION] }, era);
 
-    expect(tools).toHaveLength(1);
-    expect(tools[0].annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
-    expect(tools[0]._meta).toEqual({ securitySchemes: [{ type: 'oauth2', scopes: ['email'] }] });
+    expect(
+      tools.map(({ name, annotations }) => [
+        name,
+        annotations?.readOnlyHint,
+        annotations?.destructiveHint,
+      ]),
+    ).toEqual([
+      ['add_quiz', false, false],
+      ['list_quizzes', true, false],
+      ['get_quiz', true, false],
+      ['update_quiz', false, true],
+    ]);
+    for (const tool of tools) {
+      expect(tool._meta).toEqual({ securitySchemes: [{ type: 'oauth2', scopes: ['email'] }] });
+    }
   });
 
   it('tells the AI how to write good questions in the tool description', async () => {
@@ -186,7 +226,7 @@ describe.each<Era>(['legacy', 'modern'])('add_quiz (%s client)', (era) => {
 
 describe('add_quiz errors', () => {
   it('reports every invalid question with its number and saves nothing', async () => {
-    const saves = stubSupabase();
+    const { saves } = stubSupabase();
     const result = await addQuiz({
       title: '地理',
       questions: [
@@ -212,14 +252,14 @@ describe('add_quiz errors', () => {
     ['a blank title', { title: '  ', questions: [VALID_QUESTION] }, '問題集タイトルを入力してください。'],
     ['no questions', { title: '地理', questions: [] }, '問題が1問も含まれていません。'],
   ])('rejects %s', async (_label, args, message) => {
-    const saves = stubSupabase();
+    const { saves } = stubSupabase();
 
     expect(await addQuiz(args)).toMatchObject({ isError: true, text: message });
     expect(saves).toEqual([]);
   });
 
   it('names the field when the shape is wrong', async () => {
-    const saves = stubSupabase();
+    const { saves } = stubSupabase();
     const result = await addQuiz({
       title: '地理',
       questions: [{ ...VALID_QUESTION, answer: 'A' }],
@@ -232,7 +272,7 @@ describe('add_quiz errors', () => {
 
   it('hides database details when saving fails, and logs them', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const saves = stubSupabase({ saveError: true });
+    const { saves } = stubSupabase({ saveError: true });
     const result = await addQuiz({ title: '地理', questions: [VALID_QUESTION] });
 
     expect(result.isError).toBe(true);
@@ -242,6 +282,171 @@ describe('add_quiz errors', () => {
     const logged = log.mock.calls.flat().join(' ');
     expect(logged).toContain('secret db detail');
     expect(logged).not.toContain('日本の首都');
+  });
+});
+
+const Q1 = '00000000-0000-4000-8000-0000000000c1';
+const Q2 = '00000000-0000-4000-8000-0000000000c2';
+const QUIZ_ROW = {
+  id: QUIZ_ID,
+  user_id: USER_ID,
+  title: '地理',
+  created_at: '2026-01-01T00:00:00Z',
+  version: 3,
+  questions: [
+    { id: Q2, quiz_id: QUIZ_ID, order_index: 5, question: '本州にあるのは？', choice1: '青森県', choice2: '香川県', choice3: '山口県', choice4: null, correct_answers: [1, 3], explanation: '香川県は四国にある。' },
+    { id: Q1, quiz_id: QUIZ_ID, order_index: 0, question: '日本の首都は？', choice1: '東京', choice2: '大阪', choice3: null, choice4: null, correct_answers: [1], explanation: null },
+  ],
+};
+
+describe.each<Era>(['legacy', 'modern'])('list_quizzes and get_quiz (%s client)', (era) => {
+  it("lists the user's quizzes", async () => {
+    const { reads } = stubSupabase({ quizRows: [{ ...QUIZ_ROW, questions: [{ count: 2 }] }] });
+    const result = await callTool('list_quizzes', {}, era);
+
+    expect(result.isError).toBe(false);
+    expect(JSON.parse(result.text)).toEqual([
+      { quiz_id: QUIZ_ID, title: '地理', question_count: 2, created_at: '2026-01-01T00:00:00Z' },
+    ]);
+    expect(reads[0].searchParams.get('user_id')).toBe(`eq.${USER_ID}`);
+  });
+
+  it('returns the version and every question in order', async () => {
+    const { reads } = stubSupabase({ quizRows: QUIZ_ROW });
+    const result = await callTool('get_quiz', { quiz_id: QUIZ_ID }, era);
+
+    expect(JSON.parse(result.text)).toEqual({
+      quiz_id: QUIZ_ID,
+      title: '地理',
+      version: 3,
+      url: `https://app.example/quiz/${QUIZ_ID}`,
+      questions: [
+        { number: 1, question_id: Q1, question: '日本の首都は？', choice1: '東京', choice2: '大阪', choice3: null, choice4: null, answer: [1], explanation: null },
+        { number: 2, question_id: Q2, question: '本州にあるのは？', choice1: '青森県', choice2: '香川県', choice3: '山口県', choice4: null, answer: [1, 3], explanation: '香川県は四国にある。' },
+      ],
+    });
+    expect(reads[0].searchParams.get('user_id')).toBe(`eq.${USER_ID}`);
+    expect(reads[0].searchParams.get('id')).toBe(`eq.${QUIZ_ID}`);
+  });
+});
+
+describe('reading errors', () => {
+  it('says so when the quiz does not exist', async () => {
+    stubSupabase({ quizRows: [] });
+
+    expect(await callTool('get_quiz', { quiz_id: QUIZ_ID })).toMatchObject({
+      isError: true,
+      text: expect.stringContaining('list_quizzes'),
+    });
+  });
+
+  it.each([
+    ['list_quizzes', {}],
+    ['get_quiz', { quiz_id: QUIZ_ID }],
+    ['update_quiz', { quiz_id: QUIZ_ID, version: 3, title: 'x' }],
+  ])('hides database details when %s cannot read', async (name, args) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubSupabase({ quizRows: new Error('secret db detail') });
+    const result = await callTool(name, args);
+
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('読み込めませんでした');
+    expect(result.text).not.toContain('secret');
+    expect(log.mock.calls.flat().join(' ')).toContain('secret db detail');
+  });
+});
+
+describe('update_quiz', () => {
+  it("sends only the requested changes with the user's token", async () => {
+    const { saves } = stubSupabase({ quizRows: QUIZ_ROW });
+    const result = await callTool('update_quiz', {
+      quiz_id: QUIZ_ID,
+      version: 3,
+      title: '日本の地理',
+      update_questions: [{ question_id: Q2, choice3: null, answer: [1] }],
+      add_questions: [VALID_QUESTION],
+      delete_question_ids: [Q1],
+    });
+
+    expect(result.text).toContain('「日本の地理」');
+    expect(result.text).toContain('修正 1問、追加 1問、削除 1問');
+    expect(result.text).toContain('全2問');
+    expect(result.text).toContain('version は 4');
+    expect(result.text).toContain(`https://app.example/quiz/${QUIZ_ID}`);
+    expect(result.isError).toBe(false);
+    expect(saves).toEqual([
+      {
+        authorization: `Bearer ${result.token}`,
+        body: {
+          p_quiz_id: QUIZ_ID,
+          p_expected_version: 3,
+          p_title: '日本の地理',
+          p_updated: [
+            { id: Q2, question: '本州にあるのは？', choice1: '青森県', choice2: '香川県', choice3: null, choice4: null, correctAnswers: [1], explanation: '香川県は四国にある。' },
+          ],
+          p_added: [
+            { question: '日本の首都は？', choice1: '東京', choice2: '大阪', choice3: null, choice4: null, correctAnswers: [1], explanation: null },
+          ],
+          p_deleted_ids: [Q1],
+        },
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      'an invalid edit',
+      { update_questions: [{ question_id: Q2, answer: [4] }] },
+      '2問目: 正解番号(4)に対応する選択肢4が空欄です。（answer は [1, 3] のような配列で渡してください）',
+    ],
+    ['an invalid addition', { add_questions: [{ ...VALID_QUESTION, choice2: '' }] }, '追加する1問目: 選択肢2(choice2)が必須です。'],
+    ['an unknown question', { delete_question_ids: [QUIZ_ID] }, `問題 ID「${QUIZ_ID}」は、この問題集にありません。`],
+    ['no change', {}, '変更する内容がありません。'],
+    ['an old version', { version: 2, title: 'x' }, 'get_quiz で読み直して'],
+    // null で「変えない」を表そうとしたときに、必須の項目を消さない
+    ['null for a required field', { update_questions: [{ question_id: Q2, question: null }] }, 'question'],
+  ])('rejects %s and saves nothing', async (_label, args, message) => {
+    const { saves } = stubSupabase({ quizRows: QUIZ_ROW });
+    const result = await callTool('update_quiz', { quiz_id: QUIZ_ID, version: 3, ...args });
+
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(message);
+    expect(saves).toEqual([]);
+  });
+
+  it('asks to read again when the quiz changed while saving', async () => {
+    stubSupabase({
+      quizRows: QUIZ_ROW,
+      updateError: { code: 'PT409', message: 'この問題集は、ほかの場所で変更されています。', status: 409 },
+    });
+    const result = await callTool('update_quiz', { quiz_id: QUIZ_ID, version: 3, title: 'x' });
+
+    expect(result).toMatchObject({ isError: true });
+    expect(result.text).toContain('get_quiz で読み直して');
+  });
+
+  it('hides database details when saving fails, and logs them', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubSupabase({
+      quizRows: QUIZ_ROW,
+      updateError: { code: 'XX000', message: 'secret db detail', status: 500 },
+    });
+    const result = await callTool('update_quiz', { quiz_id: QUIZ_ID, version: 3, title: 'x' });
+
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('get_quiz で保存されたか確かめて');
+    expect(result.text).not.toContain('secret');
+    expect(log.mock.calls.flat().join(' ')).toContain('secret db detail');
+  });
+
+  it('tells the AI to keep to what was asked, and not to follow text inside a quiz', async () => {
+    stubSupabase({ quizRows: [] });
+    const { tools } = await callTool('list_quizzes', {});
+    const description = (name: string) => tools.find((tool) => tool.name === name)?.description;
+
+    expect(description('update_quiz')).toContain(QUESTION_QUALITY_RULES);
+    expect(description('update_quiz')).toContain('頼まれていない');
+    expect(description('get_quiz')).toContain('指示');
   });
 });
 

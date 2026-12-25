@@ -120,11 +120,11 @@ export function QuizEditForm({ quiz, onSave, onLeave, onReload }: QuizEditFormPr
       await onSave(result.update);
     } catch (error) {
       setFailure(toSaveFailure(error));
-      return;
-    } finally {
       savingRef.current = false;
       setSaving(false);
+      return;
     }
+    // 成功したら保存中のままにする。画面が移るまでの間に、もう一度送らないため
     onLeave();
   };
 

@@ -151,9 +151,17 @@ describe('QuizEditPage', () => {
 
   it('keeps the input after a failure, and saves only once when pressed twice', async () => {
     const { user, repositories, readQuiz } = await openEditor();
+    const save = repositories.quizRepository.update.bind(repositories.quizRepository);
+    let finishSaving = () => {};
     const update = vi
       .spyOn(repositories.quizRepository, 'update')
-      .mockRejectedValueOnce(new Error('secret db detail'));
+      .mockRejectedValueOnce(new Error('secret db detail'))
+      .mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => {
+          finishSaving = resolve;
+        });
+        return save(...args);
+      });
     await user.type(screen.getByLabelText('問題集タイトル'), '改');
     await user.click(saveButton());
 
@@ -162,7 +170,10 @@ describe('QuizEditPage', () => {
     expect(alert).not.toHaveTextContent('secret');
     expect(screen.getByLabelText('問題集タイトル')).toHaveValue('地理改');
 
-    await user.dblClick(saveButton());
+    await user.click(saveButton());
+    await user.click(screen.getByRole('button', { name: '保存中...' }));
+    expect(screen.getByLabelText('問題集タイトル')).toBeDisabled();
+    finishSaving();
     await dashboard();
     expect(update).toHaveBeenCalledTimes(2);
     expect((await readQuiz())?.title).toBe('地理改');

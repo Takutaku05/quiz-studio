@@ -5,7 +5,7 @@ import {
 } from '@modelcontextprotocol/server';
 import { createClient } from '@supabase/supabase-js';
 import { SupabaseQuizRepository } from '../../src/repositories/supabaseQuizRepository';
-import { supabaseIssuer, verifySupabaseToken } from './auth';
+import { getUserId, supabaseIssuer, verifySupabaseToken } from './auth';
 import { createQuizStudioServer } from './server';
 
 export interface Env {
@@ -40,16 +40,22 @@ async function handleMcp(request: Request, resource: URL, env: Env): Promise<Res
   const authInfo = await authenticate(request);
   if (authInfo instanceof Response) return authInfo;
 
-  // 本人のトークンのまま保存するため、できることは RLS が連携アプリに許可した操作に限られる
+  // 本人のトークンのまま読み書きするため、できることは DB が連携アプリに許可した操作に限られる
   const repository = new SupabaseQuizRepository(
     createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_PUBLISHABLE_KEY, {
       accessToken: async () => authInfo.token,
     }),
   );
+  const userId = getUserId(authInfo);
   const handler = createMcpHandler(
     () =>
       createQuizStudioServer({
-        saveQuiz: (quiz) => repository.insert(quiz),
+        store: {
+          insert: (quiz) => repository.insert(quiz),
+          list: () => repository.listSummariesByUser(userId),
+          get: (quizId) => repository.getById(quizId, userId),
+          update: (quizId, update) => repository.update(quizId, userId, update),
+        },
         appUrl: env.APP_URL,
       }),
     {
