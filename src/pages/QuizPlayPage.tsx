@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   CheckSquare2,
   Play,
+  RefreshCw,
   RotateCcw,
   Shuffle,
   SkipForward,
@@ -83,6 +85,8 @@ export function QuizPlayPage() {
 
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
   const [stats, setStats] = useState<QuestionStat[]>([]);
   const [pendingSession, setPendingSession] = useState<QuizSession | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -138,18 +142,27 @@ export function QuizPlayPage() {
       setSaveFailed(false);
       setScrollToNextRequest(0);
       setPendingSession(null);
+      setLoadFailed(false);
 
       if (!userId || !quizId) {
         if (active) setLoading(false);
         return;
       }
       setLoading(true);
-      const [found, loadedStats, loadedSession] = await Promise.all([
+      // Only the quiz itself is essential: without stats or a session it can still be played.
+      const loaded = await Promise.all([
         quizRepository.getById(quizId, userId),
         studyRepository.listStats(userId, quizId).catch(() => [] as QuestionStat[]),
         studyRepository.getSession(userId, quizId).catch(() => null),
-      ]);
+      ]).catch(() => null);
       if (!active) return;
+      if (!loaded) {
+        setQuiz(null);
+        setLoadFailed(true);
+        setLoading(false);
+        return;
+      }
+      const [found, loadedStats, loadedSession] = loaded;
 
       let resumable = loadedSession;
       if (found && loadedSession && !restorePreparedQuestions(found.questions, loadedSession)) {
@@ -165,7 +178,7 @@ export function QuizPlayPage() {
     return () => {
       active = false;
     };
-  }, [quizId, quizRepository, studyRepository, userId]);
+  }, [quizId, quizRepository, reloadCount, studyRepository, userId]);
 
   const reviewCounts = useMemo(
     () => countReviewTargets(quiz?.questions ?? [], stats),
@@ -287,6 +300,40 @@ export function QuizPlayPage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
         読み込み中...
+      </div>
+    );
+  }
+
+  if (loadFailed) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 max-w-md w-full text-center">
+          <AlertCircle className="w-10 h-10 text-rose-400 mx-auto mb-3" />
+          <div role="alert">
+            <p className="text-slate-700 font-medium">問題集を読み込めませんでした</p>
+            <p className="text-sm text-slate-500 mt-1">
+              通信環境を確認して、「再読み込み」を押してください。
+            </p>
+          </div>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => setReloadCount((prev) => prev + 1)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>再読み込み</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>ダッシュボードへ戻る</span>
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
