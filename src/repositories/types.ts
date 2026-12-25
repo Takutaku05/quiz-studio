@@ -2,6 +2,7 @@ import type {
   ImportSharedQuizResult,
   OAuthAuthorization,
   OAuthDecision,
+  OAuthGrant,
   ParsedQuestion,
   PasskeyCredential,
   QuestionStat,
@@ -38,10 +39,14 @@ export interface AuthRepository {
   listPasskeys?(): Promise<PasskeyCredential[]>;
   updatePasskeyName?(passkeyId: string, friendlyName: string): Promise<PasskeyCredential>;
   deletePasskey?(passkeyId: string): Promise<void>;
-  /** 外部アプリ（ChatGPT）からの連携の要求を取得する。許可済みなら、この時点で処理が完了する。 */
+  /** 外部アプリ（ChatGPT・Claude）からの連携の要求を取得する。許可済みなら、この時点で処理が完了する。 */
   getOAuthAuthorization?(authorizationId: string): Promise<OAuthAuthorization>;
   /** 連携を許可または拒否し、連携元のアプリへ戻る URL を返す。 */
   decideOAuthAuthorization?(authorizationId: string, decision: OAuthDecision): Promise<string>;
+  /** 連携中の外部アプリ一覧を返す。 */
+  listOAuthGrants?(): Promise<OAuthGrant[]>;
+  /** 指定した外部アプリとの連携を解除する。 */
+  revokeOAuthGrant?(clientId: string): Promise<void>;
 }
 
 export interface QuizRepository {

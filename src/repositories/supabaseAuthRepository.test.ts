@@ -585,4 +585,58 @@ describe('SupabaseAuthRepository OAuth consent', () => {
     await expect(repo.getOAuthAuthorization('auth-1')).rejects.toThrow(expected);
     await expect(repo.decideOAuthAuthorization('auth-1', 'approve')).rejects.toThrow(expected);
   });
+
+  it('lists authorized OAuth grants mapped to domain objects', async () => {
+    const listGrants = vi.fn().mockResolvedValue({
+      data: [
+        {
+          client: { id: 'client-1', name: 'ChatGPT', uri: 'https://chatgpt.com', logo_uri: '' },
+          scopes: ['openid', 'email'],
+          granted_at: '2026-12-25T08:00:00Z',
+        },
+        {
+          client: { id: 'client-2', name: 'Claude', uri: 'https://claude.ai', logo_uri: '' },
+          scopes: ['openid'],
+          granted_at: '2026-12-25T09:00:00Z',
+        },
+      ],
+      error: null,
+    });
+
+    await expect(oauthRepository({ listGrants }).listOAuthGrants()).resolves.toEqual([
+      { clientId: 'client-1', clientName: 'ChatGPT', grantedAt: '2026-12-25T08:00:00Z' },
+      { clientId: 'client-2', clientName: 'Claude', grantedAt: '2026-12-25T09:00:00Z' },
+    ]);
+    expect(listGrants).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns an empty array when listGrants returns null data without error', async () => {
+    const listGrants = vi.fn().mockResolvedValue({ data: null, error: null });
+    await expect(oauthRepository({ listGrants }).listOAuthGrants()).resolves.toEqual([]);
+  });
+
+  it('revokes an OAuth grant by clientId', async () => {
+    const revokeGrant = vi.fn().mockResolvedValue({ data: {}, error: null });
+    await expect(oauthRepository({ revokeGrant }).revokeOAuthGrant('client-1')).resolves.toBeUndefined();
+    expect(revokeGrant).toHaveBeenCalledWith({ clientId: 'client-1' });
+  });
+
+  it('maps listGrants and revokeGrant errors to Japanese messages', async () => {
+    const sessionExpired = { name: 'AuthSessionMissingError', message: 'Auth session missing!' };
+    const unknown = { code: 'unexpected_failure', message: 'boom' };
+
+    const repoExpired = oauthRepository({
+      listGrants: vi.fn().mockResolvedValue({ data: null, error: sessionExpired }),
+      revokeGrant: vi.fn().mockResolvedValue({ data: null, error: sessionExpired }),
+    });
+    await expect(repoExpired.listOAuthGrants()).rejects.toThrow('再度ログインしてください');
+    await expect(repoExpired.revokeOAuthGrant('client-1')).rejects.toThrow('再度ログインしてください');
+
+    const repoUnknown = oauthRepository({
+      listGrants: vi.fn().mockResolvedValue({ data: null, error: unknown }),
+      revokeGrant: vi.fn().mockResolvedValue({ data: null, error: unknown }),
+    });
+    await expect(repoUnknown.listOAuthGrants()).rejects.toThrow('連携中のアプリを取得できませんでした');
+    await expect(repoUnknown.revokeOAuthGrant('client-1')).rejects.toThrow('連携を解除できませんでした');
+  });
 });

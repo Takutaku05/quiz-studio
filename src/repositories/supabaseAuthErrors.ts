@@ -57,6 +57,22 @@ export function toOAuthConsentErrorMessage(error: { code?: string } | null): str
   return '連携の処理に失敗しました。ページを再読み込みして、もう一度お試しください。';
 }
 
+/** Map errors from OAuth grant list / revoke endpoints to user-friendly Japanese messages. */
+export function toOAuthGrantErrorMessage(
+  error: { code?: string; name?: string; message?: string } | null,
+  action: 'list' | 'revoke',
+): string {
+  const name = (error?.name ?? '').toLowerCase();
+  const message = (error?.message ?? '').toLowerCase();
+  if (name === 'authsessionmissingerror' || message.includes('auth session missing')) {
+    return 'ログインセッションの有効期限が切れました。再度ログインしてください。';
+  }
+  if (action === 'revoke') {
+    return '連携を解除できませんでした。時間をおいて再度お試しください。';
+  }
+  return '連携中のアプリを取得できませんでした。時間をおいて再度お試しください。';
+}
+
 /** Map WebAuthn and Supabase Passkey errors to user-friendly Japanese messages. */
 export function toPasskeyErrorMessage(error: unknown): string {
   if (typeof error === 'string') {
