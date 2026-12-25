@@ -1,12 +1,13 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { parseAndValidateJson } from '../../src/domain/jsonParser';
+import { QUESTION_QUALITY_RULES } from '../../src/domain/questionQualityRules';
 import { validateQuizInput } from '../../src/repositories/inputValidation';
 import type { CreateQuizInput } from '../../src/repositories/types';
 
 // 番号の範囲や空欄の判定は本アプリの検証に任せ、ここでは形だけを示す
 const questionSchema = z.object({
-  question: z.string().describe('問題文'),
+  question: z.string().describe('問題文。資料を見なくても意味が通じるように書く'),
   choice1: z.string().describe('選択肢1'),
   choice2: z.string().describe('選択肢2'),
   choice3: z.string().nullish().describe('選択肢3（2択なら省略）'),
@@ -14,7 +15,7 @@ const questionSchema = z.object({
   answer: z
     .array(z.number())
     .describe('正解の選択肢番号（1〜4）の配列。正解が1つなら [1]、2つなら [1, 3]'),
-  explanation: z.string().nullish().describe('解説（省略可）'),
+  explanation: z.string().nullish().describe('解説（正解の根拠と主な誤答の理由を簡潔に書く。省略可）'),
 });
 
 const quizSchema = z.object({
@@ -56,8 +57,10 @@ export function createQuizStudioServer({ saveQuiz, appUrl }: QuizStudioServerOpt
     'add_quiz',
     {
       title: '問題集の追加',
-      description:
-        '選択式の問題集を、ユーザーの Quiz Studio に新しい問題集として保存し、その URL を返す。1つの問題集につき1回だけ呼ぶ（呼ぶたびに新しい問題集ができる）。問題の誤りを指摘するエラーが返ったら、何も保存されていないので、直して呼び直す。',
+      description: `選択式の問題集を、ユーザーの Quiz Studio に新しい問題集として保存し、その URL を返す。1つの問題集につき1回だけ呼ぶ（呼ぶたびに新しい問題集ができる）。問題の誤りを指摘するエラーが返ったら、何も保存されていないので、直して呼び直す。
+
+【問題の作り方（厳守）】
+${QUESTION_QUALITY_RULES}`,
       inputSchema: quizSchema,
       annotations: {
         readOnlyHint: false,

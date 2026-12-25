@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
+import { QUESTION_QUALITY_RULES } from '../../src/domain/questionQualityRules';
 import worker, { type Env } from './index';
 
 const ENDPOINT = 'https://mcp.example/mcp';
@@ -171,6 +172,15 @@ describe.each<Era>(['legacy', 'modern'])('add_quiz (%s client)', (era) => {
     expect(tools).toHaveLength(1);
     expect(tools[0].annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(tools[0]._meta).toEqual({ securitySchemes: [{ type: 'oauth2', scopes: ['email'] }] });
+  });
+
+  it('tells the AI how to write good questions in the tool description', async () => {
+    stubSupabase();
+    const { tools } = await addQuiz({ title: '地理', questions: [VALID_QUESTION] }, era);
+
+    expect(tools[0].description).toContain(QUESTION_QUALITY_RULES);
+    const properties = tools[0].inputSchema.properties as Record<string, { items?: { properties?: Record<string, { description?: string }> } }>;
+    expect(properties.questions?.items?.properties?.explanation?.description).toContain('正解の根拠');
   });
 });
 
