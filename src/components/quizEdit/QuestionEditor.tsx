@@ -75,7 +75,10 @@ export const QuestionEditor = memo(function QuestionEditor({
           <button
             type="button"
             aria-label={`問題${number}を削除`}
-            onClick={() => onDelete(draft.key)}
+            onClick={(event) => {
+              // まだ保存していない問題はすぐ消えるので、ダブルクリックの2回目で次の問題を消さない
+              if (event.detail <= 1) onDelete(draft.key);
+            }}
             className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 cursor-pointer"
           >
             <Trash2 className="w-4 h-4" />
@@ -131,7 +134,7 @@ export const QuestionEditor = memo(function QuestionEditor({
                   placeholder={`選択肢${choice.number}${choice.optional ? '（任意）' : ''}`}
                   value={draft[choice.field]}
                   onChange={(event) => change({ [choice.field]: event.target.value })}
-                  className={`${INPUT_CLASS} field-sizing-content resize-none`}
+                  className={`${INPUT_CLASS} field-sizing-content resize-y`}
                 />
               </div>
             ))}

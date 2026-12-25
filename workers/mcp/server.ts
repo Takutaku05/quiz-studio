@@ -56,7 +56,10 @@ const updateSchema = z.strictObject({
     .array(questionPatchSchema)
     .nullish()
     .describe('直す問題。それぞれ question_id と、変えたい項目だけを渡す'),
-  add_questions: z.array(questionSchema).nullish().describe('末尾に追加する問題'),
+  add_questions: z
+    .array(z.strictObject(questionSchema.shape))
+    .nullish()
+    .describe('末尾に追加する問題'),
   delete_question_ids: z.array(z.string()).nullish().describe('削除する問題の ID'),
 });
 

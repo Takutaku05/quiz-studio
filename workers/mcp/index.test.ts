@@ -409,6 +409,11 @@ describe('update_quiz', () => {
       { update_questions: [{ question_id: Q2, explanation: 'x', correct_answers: [2] }] },
       'correct_answers',
     ],
+    [
+      'a misspelled field of an added question',
+      { add_questions: [{ ...VALID_QUESTION, explantion: 'x' }] },
+      'explantion',
+    ],
     ['a misspelled change', { title: 'x', delete_questions: [Q1] }, 'delete_questions'],
     // null で「変えない」を表そうとしたときに、必須の項目を消さない
     ['null for a required field', { update_questions: [{ question_id: Q2, question: null }] }, 'question'],

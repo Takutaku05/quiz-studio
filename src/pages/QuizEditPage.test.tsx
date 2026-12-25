@@ -264,6 +264,19 @@ describe('QuizEditPage', () => {
     expect(questionGroup(1).getByRole('button', { name: '元に戻す' })).toBeInTheDocument();
   });
 
+  it('does not remove the next unsaved question on a double click', async () => {
+    const { user } = await openEditor();
+    await user.click(screen.getByRole('button', { name: '問題を追加' }));
+    await user.click(screen.getByRole('button', { name: '問題を追加' }));
+
+    // 1回目のクリックで問題3が消え、同じ位置に来た次の問題に2回目のクリックが当たる
+    fireEvent.click(screen.getByRole('button', { name: '問題3を削除' }), { detail: 1 });
+    fireEvent.click(screen.getByRole('button', { name: '問題3を削除' }), { detail: 2 });
+
+    expect(screen.getByRole('group', { name: '問題3' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '問題4' })).not.toBeInTheDocument();
+  });
+
   it('keeps line breaks in a choice', async () => {
     const { user, repositories, owner } = await openEditor();
     const other = await seedQuiz(repositories, owner.id, {
