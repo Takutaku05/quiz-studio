@@ -50,6 +50,7 @@ export function DashboardPage() {
   const [isPasskeyOpen, setIsPasskeyOpen] = useState(false);
   const [sharingQuiz, setSharingQuiz] = useState<QuizSummary | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [downloadingXlsx, setDownloadingXlsx] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<ImportSharedQuizResult | null>(() => {
@@ -122,13 +123,16 @@ export function DashboardPage() {
   };
 
   const handleDelete = async (quizId: string) => {
-    if (!userId) return;
+    if (!userId || deleting) return;
+    setDeleting(true);
     setActionError(null);
     try {
       await quizRepository.delete(quizId, userId);
     } catch {
       setActionError('問題集を削除できませんでした。通信環境を確認して、もう一度お試しください。');
       return;
+    } finally {
+      setDeleting(false);
     }
     setConfirmDeleteId(null);
     await loadQuizzes();
@@ -401,10 +405,12 @@ export function DashboardPage() {
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
+                          // Not `disabled`: that would drop keyboard focus, which a retry needs.
+                          aria-disabled={deleting}
                           onClick={() => handleDelete(quiz.id)}
-                          className="px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+                          className="px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer aria-disabled:opacity-60"
                         >
-                          削除を確定
+                          {deleting ? '削除中...' : '削除を確定'}
                         </button>
                         <button
                           type="button"

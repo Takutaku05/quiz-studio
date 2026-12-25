@@ -613,6 +613,37 @@ describe('DashboardPage: failures', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('deletes only once when the confirm button is pressed twice', async () => {
+    const user = userEvent.setup();
+    const repositories = createTestRepositories();
+    const owner = await signUpUser(repositories);
+    await seedQuiz(repositories, owner.id, { title: '削除する問題集' });
+    const deleteQuiz = repositories.quizRepository.delete.bind(repositories.quizRepository);
+    let finishDeleting = () => {};
+    const connection = new Promise<void>((resolve) => {
+      finishDeleting = resolve;
+    });
+    const deleteSpy = vi
+      .spyOn(repositories.quizRepository, 'delete')
+      .mockImplementationOnce(async (quizId, userId) => {
+        await connection;
+        return deleteQuiz(quizId, userId);
+      })
+      .mockRejectedValueOnce(new Error('Failed to fetch'));
+    renderRoutes({ '/': <DashboardPage /> }, { repositories });
+
+    await user.click(await screen.findByRole('button', { name: '削除' }));
+    await user.dblClick(screen.getByRole('button', { name: '削除を確定' }));
+
+    expect(screen.getByRole('button', { name: '削除中...' })).toBeInTheDocument();
+    await act(async () => finishDeleting());
+
+    expect(await screen.findByText('まだ問題集がありません')).toBeInTheDocument();
+    expect(deleteSpy).toHaveBeenCalledTimes(1);
+    // A second request would fail here and claim that the deleted quiz is still there.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('does not report a failed deletion when only the list cannot be loaded afterwards', async () => {
     const user = userEvent.setup();
     const repositories = createTestRepositories();
@@ -636,9 +667,15 @@ describe('DashboardPage: failures', () => {
     const repositories = createTestRepositories();
     const owner = await signUpUser(repositories);
     await seedQuiz(repositories, owner.id, { title: '残っている問題集' });
-    vi.spyOn(repositories.authRepository, 'signOut').mockRejectedValueOnce(
-      new Error('Failed to fetch'),
-    );
+    let finishSigningOut = () => {};
+    vi.spyOn(repositories.authRepository, 'signOut')
+      .mockRejectedValueOnce(new Error('Failed to fetch'))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSigningOut = resolve;
+          }),
+      );
     renderRoutes({ '/': <DashboardPage />, '/login': <div>Login Screen</div> }, { repositories });
     await screen.findByRole('heading', { name: '残っている問題集' });
 
@@ -648,7 +685,11 @@ describe('DashboardPage: failures', () => {
     expect(screen.getByRole('heading', { name: '残っている問題集' })).toBeInTheDocument();
     expect(screen.queryByText('Login Screen')).not.toBeInTheDocument();
 
+    // The old failure disappears as soon as the retry starts.
     await user.click(screen.getByRole('button', { name: 'ログアウト' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await act(async () => finishSigningOut());
     expect(await screen.findByText('Login Screen')).toBeInTheDocument();
   });
 
