@@ -13,11 +13,11 @@ import {
   LocalQuizRepository,
 } from '../repositories/localStorageRepositories';
 import {
-  SupabaseAuthRepository,
-  SupabaseQuizRepository,
   clearAuthRedirectErrorParams,
   readAuthRedirectError,
-} from '../repositories/supabaseRepositories';
+} from '../repositories/authRedirectError';
+import { SupabaseAuthRepository } from '../repositories/supabaseAuthRepository';
+import { SupabaseQuizRepository } from '../repositories/supabaseQuizRepository';
 import { LocalStudyRepository } from '../repositories/localStudyRepository';
 import { SupabaseStudyRepository } from '../repositories/supabaseStudyRepository';
 import type { AuthRepository, QuizRepository, StudyRepository } from '../repositories/types';

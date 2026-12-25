@@ -25,7 +25,7 @@ Issue #46 に基づき、ダッシュボード（`/`）の読み込みで全問�
 
 ## TDD Plan
 1. `src/domain/studyFilters.test.ts`: `summarizeWeakQuestionsByQuiz` が問題集ごとに回答済み数・苦手数を数える（60% ちょうどを含む、未回答は除く）。
-2. `src/repositories/supabaseRepositories.test.ts`: `listSummariesByUser` が `questions(count)` で取得し、問題本文の列を select しない。
+2. `src/repositories/supabaseQuizRepository.test.ts`: `listSummariesByUser` が `questions(count)` で取得し、問題本文の列を select しない。
 3. `src/repositories/supabaseStudyRepository.test.ts`: `listWeakSummaries` が `list_quiz_weak_summaries` RPC を呼び、行を変換する。
 4. `src/repositories/localStorageRepositories.test.ts` / `localStudyRepository.test.ts`: LocalStorage 版の一覧・集計。
 5. `src/components/QuizStudyBadges.test.tsx` / `src/pages/DashboardPage.test.tsx`: `weakSummary` による表示と、ダッシュボードが `listStats` を呼ばないこと。

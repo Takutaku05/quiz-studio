@@ -10,7 +10,7 @@ import {
   resolvePostAuthRedirect,
   savePendingShareToken,
 } from '../lib/shareRedirect';
-import { EmailConfirmationRequiredError } from '../repositories/supabaseRepositories';
+import { EmailConfirmationRequiredError } from '../repositories/supabaseAuthErrors';
 
 function GoogleIcon() {
   return (

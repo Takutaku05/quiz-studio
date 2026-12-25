@@ -28,7 +28,7 @@ Issue #50 に基づき、今後の開発をテスト駆動で進められるよ�
 ## TDD Plan
 既存の動作を後から検証するテストは、書いた時点で成功してしまう。検証対象のコードを一時的に壊して、テストが失敗することを確かめてから元に戻す。
 
-1. `src/repositories/supabaseRepositories.test.ts`: 入力の正規化、エラー文言の変換、セッションなし、本人の条件つき削除、不正な ID。
+1. `src/repositories/supabaseAuthRepository.test.ts`・`supabaseAuthErrors.test.ts`・`supabaseQuizRepository.test.ts`: 入力の正規化、エラー文言の変換、セッションなし、本人の条件つき削除、不正な ID。
 2. `src/context/AppContext.test.tsx`: 起動時のユーザー復元と失敗、通知の優先、同じユーザーの再通知、認証操作、エラーの消去、Provider の外での利用。
 3. `src/lib/clipboard.test.ts` / `useTransientFlag.test.ts` / `useQuizPasteState.test.ts`: 成功・非対応・空・拒否、時間経過での解除、貼り付けの解析とタイトルの提案。
 4. `src/components/QuizImportShared.test.tsx` / `ResumeSessionCard.test.tsx` / `ReviewFilterSelector.test.tsx`: 表示の出し分けと操作。
