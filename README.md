@@ -12,6 +12,9 @@ CSV / Excel / JSON や生成AI（ChatGPT）の出力テキストから問題集�
   - **テンプレート配布**: 書き方ガイド付き `.xlsx` / `.csv` テンプレートのダウンロードとサンプル CSV コピー
   - **2択〜4択・解説対応**: `choice3` / `choice4` / `explanation` は任意のため、◯✕問題・3択・4択を混在可能
   - **複数正解の問題に対応**: `answer` に `1,3`（CSV では `"1,3"`、JSON では `[1, 3]`）と書くと「2つ選んでください」形式の問題になり、すべて一致したときだけ正解
+- **問題集の編集**
+  - ダッシュボードの「編集」から、タイトルの変更と問題の修正・追加・削除が可能（直した問題の学習履歴は残る）
+  - 連携した ChatGPT・Claude に「3問目の解説を直して」のように頼んで編集することも可能
 - **学習・復習機能**
   - **一問一答モード / テストモード**: 即時正誤＆解説表示（スキップ・次へ自動スクロール対応）と、全問解答後の一括採点・振り返り
   - **シャッフル**: 問題順・選択肢順の個別 ON/OFF（Fisher-Yates）
@@ -45,7 +48,7 @@ CSV / Excel / JSON や生成AI（ChatGPT）の出力テキストから問題集�
 | レイヤー | 技術・パッケージ | 用途 |
 | --- | --- | --- |
 | **UI / 言語** | React `19` / TypeScript `5.8` | コンポーネント構築と型安全な開発 |
-| **ルーティング** | React Router `7` | `/login`, `/`, `/quiz/:quizId`, `/share/:token` |
+| **ルーティング** | React Router `7` | `/login`, `/`, `/quiz/:quizId`, `/quiz/:quizId/edit`, `/share/:token` |
 | **スタイリング / アイコン** | Tailwind CSS `4` (`@tailwindcss/vite`) / Lucide React | レスポンシブ UI とアイコン |
 | **CSV / Excel / JSON** | PapaParse / `read-excel-file` / `write-excel-file` | CSV（UTF-8/Shift-JIS）・Excel（複数シート）・JSON の解析とテンプレート生成 |
 | **QR コード** | `qrcode` | 共有 URL の SVG QR コード生成・ダウンロード |
@@ -113,6 +116,8 @@ VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
    - 再送された解答を二重に数えないための `question_stats.recent_answer_ids` と、解答 ID を受け取る `record_question_answer`。**新しい画面をデプロイする前に適用してください**（旧バージョンの画面は適用後もそのまま動きます）
 7. `supabase/migrations/20261225120000_restrict_oauth_clients.sql`
    - 連携アプリ（ChatGPT・Claude）のトークンでできる操作を、自分の問題集の参照と、新しい問題集の作成だけに制限。**OAuth サーバーを有効にする前に適用してください**
+8. `supabase/migrations/20261225180000_add_update_quiz.sql`
+   - 同時編集を検出するための `quizzes.version` と、問題集を編集する `update_quiz`（連携アプリからも使える）。**新しい画面と MCP サーバーをデプロイする前に適用してください**（旧バージョンの画面は適用後もそのまま動きます）
 
 ### 2. Google OAuth ログイン設定（任意）
 

@@ -57,3 +57,4 @@ Supabase（Auth + PostgreSQL + RLS）実装と `localStorage` 実装をリポジ
 | Bolt 22 | ChatGPT 連携の許可画面と権限の制限 | DB / Auth / UI | `/oauth/consent`、戻り先の確認、連携アプリの操作を絞る RLS、PGlite による RLS のテスト |
 | Bolt 23 | ChatGPT から問題集を保存する MCP サーバー | Infra (Workers) / Auth / Domain | `add_quiz`、トークンの検証と 401 の案内、本人のトークンでの保存、テスト用サーバー（Bolt 21）の置き換え |
 | Bolt 24 | Claude 連携への対応（許可画面・登録手順） | Domain / UI / Docs | 戻り先 URL からの連携先判定（ChatGPT / Claude）、許可画面での連携先名表示、対象外アプリの拒否、Claude 登録手順 |
+| Bolt 25 | 問題集の編集（画面・MCP） | DB / Domain / Repository / UI / Infra (Workers) | 差分だけを保存する `update_quiz`、版番号による同時編集の検出、`/quiz/:quizId/edit`、MCP の `list_quizzes` / `get_quiz` / `update_quiz` |

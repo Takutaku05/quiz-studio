@@ -1,6 +1,6 @@
 # テストの進め方
 
-> 最終更新: 2026-12-25（Issue #50・#45・#73・#75 を反映）
+> 最終更新: 2026-12-25（Issue #50・#45・#73・#75・#88 を反映）
 
 Quiz Studio のテストの書き方をまとめる。設計の経緯は [Bolt 20](bolts/bolt-20-test-foundation.md) を参照。
 
@@ -118,5 +118,5 @@ authRepository.emit({ id: 'u1', email: 'a@example.com', createdAt: '2026-01-01T0
 - しきい値は全体の値で、実測値を少し下回るように決めている。カバレッジが上がったら引き上げてよい。下げるときは、理由を PR に書く。
 - カバレッジは抜けを見つけるための目安で、行が実行されたことしか分からない。数字を上げるためだけのテストは書かない。
 - 次のものは単体・結合テストの対象外。変更したときは手動で確かめる。
-  - `supabase/migrations/` の SQL（RLS・DB 関数）。ただし、連携アプリの権限は `supabase/tests/` で確かめる
+  - `supabase/migrations/` の SQL（RLS・DB 関数）。ただし、連携アプリの権限と `update_quiz` は `supabase/tests/` で確かめる
   - 実ブラウザでの見た目、Google ログイン、パスキー
